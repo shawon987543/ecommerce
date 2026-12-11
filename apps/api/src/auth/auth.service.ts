@@ -8,7 +8,9 @@ import {
 
 import { PasswordResetToken } from '../database/entities/password-reset-token.entity.js';
 
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+
+import { RefreshToken } from '../database/entities/refresh-token.entity.js';
 import { ConfigService } from '@nestjs/config';
 import { EmailVerificationToken } from '../database/entities/email-verification-token.entity.js';
 import { MailService } from '../mail/mail.service.js';
@@ -37,6 +39,9 @@ export class AuthService {
 
     @InjectRepository(PasswordResetToken)
     private readonly passwordResetTokenRepository: Repository<PasswordResetToken>,
+
+    @InjectRepository(RefreshToken)
+    private readonly refreshTokenRepository: Repository<RefreshToken>,
   ) {}
 
   async register(registerDto: RegisterDto) {
@@ -120,6 +125,8 @@ export class AuthService {
     };
   }
 
+  // Login
+
   async login(loginDto: LoginDto) {
     const email = loginDto.email.trim().toLowerCase();
 
@@ -150,14 +157,39 @@ export class AuthService {
       throw new ForbiddenException('This account is not active.');
     }
 
+    // Generate access token.
     const accessToken = await this.jwtService.signAsync({
       sub: user.id,
       email: user.email,
       role: user.role,
     });
 
+    // Generate a cryptographically secure refresh token.
+    const refreshToken = randomBytes(32).toString('hex');
+
+    // Generate a unique token family ID.
+    const familyId = randomUUID();
+
+    // Store only the SHA-256 hash in the database.
+    const tokenHash = createHash('sha256').update(refreshToken).digest('hex');
+
+    // Refresh token validity: 7 days.
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+    const refreshTokenRecord = this.refreshTokenRepository.create({
+      userId: user.id,
+      tokenHash,
+      familyId,
+      expiresAt,
+      usedAt: null,
+      revokedAt: null,
+    });
+
+    await this.refreshTokenRepository.save(refreshTokenRecord);
+
     return {
       accessToken,
+      refreshToken,
       tokenType: 'Bearer',
       user: {
         id: user.id,
