@@ -1,27 +1,27 @@
-'use client';
-import { FormEvent, useState } from 'react';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import styles from './login.module.css';
+"use client";
+import { FormEvent, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import styles from "./login.module.css";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
 export default function LoginPage() {
   const router = useRouter();
 
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState("");
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError('');
+    setError("");
 
     if (!API_URL) {
-      setError('API URL is not configured. Check apps/web/.env.local.');
+      setError("API URL is not configured. Check apps/web/.env.local.");
       return;
     }
 
@@ -29,13 +29,15 @@ export default function LoginPage() {
 
     try {
       const response = await fetch(`${API_URL}/auth/login`, {
-        method: 'POST',
+        method: "POST",
+        credentials: "include",
         headers: {
-          'Content-Type': 'application/json',
+          "Content-Type": "application/json",
         },
         body: JSON.stringify({
           email: email.trim().toLowerCase(),
           password,
+          rememberMe,
         }),
       });
 
@@ -43,27 +45,27 @@ export default function LoginPage() {
 
       if (!response.ok) {
         throw new Error(
-          typeof data.message === 'string'
+          typeof data.message === "string"
             ? data.message
-            : 'Unable to sign in. Please check your credentials.',
+            : "Unable to sign in. Please check your credentials.",
         );
       }
 
       if (!data.accessToken || !data.user) {
-        throw new Error('The server returned an invalid login response.');
+        throw new Error("The server returned an invalid login response.");
       }
 
       const storage = rememberMe ? localStorage : sessionStorage;
 
-      storage.setItem('accessToken', data.accessToken);
-      storage.setItem('user', JSON.stringify(data.user));
+      storage.setItem("accessToken", data.accessToken);
+      storage.setItem("user", JSON.stringify(data.user));
 
-      router.push('/');
+      router.push("/");
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : 'Something went wrong. Please try again.',
+          : "Something went wrong. Please try again.",
       );
     } finally {
       setLoading(false);
@@ -95,9 +97,7 @@ export default function LoginPage() {
             <div className={styles.panelHeading}>
               <span className={styles.eyebrow}>WELCOME BACK</span>
               <h1>Sign in to your account</h1>
-              <p>
-                Enter your details below to access your Voltique account.
-              </p>
+              <p>Enter your details below to access your Voltique account.</p>
             </div>
 
             <form onSubmit={handleLogin} className={styles.form}>
@@ -119,7 +119,7 @@ export default function LoginPage() {
                 <div className={styles.passwordInput}>
                   <input
                     id="password"
-                    type={showPassword ? 'text' : 'password'}
+                    type={showPassword ? "text" : "password"}
                     placeholder="Enter your password"
                     autoComplete="current-password"
                     value={password}
@@ -130,9 +130,11 @@ export default function LoginPage() {
                     type="button"
                     className={styles.showPassword}
                     onClick={() => setShowPassword((current) => !current)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-label={
+                      showPassword ? "Hide password" : "Show password"
+                    }
                   >
-                    {showPassword ? 'Hide' : 'Show'}
+                    {showPassword ? "Hide" : "Show"}
                   </button>
                 </div>
               </div>
@@ -163,7 +165,7 @@ export default function LoginPage() {
                 className={styles.primaryButton}
                 disabled={loading}
               >
-                {loading ? 'Signing in...' : 'Sign in'}
+                {loading ? "Signing in..." : "Sign in"}
               </button>
             </form>
 
@@ -176,16 +178,15 @@ export default function LoginPage() {
             <button
               type="button"
               className={styles.googleButton}
-              onClick={() =>
-                setError('Google sign-in is not connected yet.')
-              }
+              onClick={() => setError("Google sign-in is not connected yet.")}
             >
               <span className={styles.googleIcon}>G</span>
               Continue with Google
             </button>
 
             <p className={styles.mobileRegister}>
-              Don&apos;t have an account? <Link href="/register">Create account</Link>
+              Don&apos;t have an account?{" "}
+              <Link href="/register">Create account</Link>
             </p>
           </div>
 
@@ -201,9 +202,15 @@ export default function LoginPage() {
               </p>
 
               <ul className={styles.benefits}>
-                <li><span>✓</span> Manage your personal information</li>
-                <li><span>✓</span> Save your shipping addresses</li>
-                <li><span>✓</span> Track your orders in one place</li>
+                <li>
+                  <span>✓</span> Manage your personal information
+                </li>
+                <li>
+                  <span>✓</span> Save your shipping addresses
+                </li>
+                <li>
+                  <span>✓</span> Track your orders in one place
+                </li>
               </ul>
 
               <Link href="/register" className={styles.outlineButton}>
