@@ -58,4 +58,40 @@ export class MailService {
       `,
     });
   }
+
+  async sendPasswordResetEmail(
+    recipient: string,
+    resetUrl: string,
+  ): Promise<void> {
+    const sender = this.configService.getOrThrow<string>('SMTP_FROM');
+
+    await this.transporter.sendMail({
+      from: sender,
+      to: recipient,
+      subject: 'Reset your Voltique password',
+      text: `Reset your Voltique password using this link: ${resetUrl}. This link expires in 15 minutes. If you did not request a password reset, ignore this email.`,
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto;">
+          <h2>Reset your Voltique password</h2>
+          <p>We received a request to reset your password.</p>
+          <p>Click the button below to choose a new password:</p>
+          <a
+            href="${resetUrl}"
+            style="
+              display: inline-block;
+              padding: 12px 20px;
+              background-color: #111827;
+              color: #ffffff;
+              text-decoration: none;
+              border-radius: 6px;
+            "
+          >
+            Reset Password
+          </a>
+          <p>This link expires in 15 minutes.</p>
+          <p>If you did not request this, you can safely ignore this email.</p>
+        </div>
+      `,
+    });
+  }
 }

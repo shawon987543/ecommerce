@@ -10,9 +10,15 @@ import { MailModule } from '../mail/mail.module.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 
+import { PasswordResetToken } from '../database/entities/password-reset-token.entity.js';
+
 @Module({
   imports: [
-    TypeOrmModule.forFeature([UserAccount, EmailVerificationToken]),
+    TypeOrmModule.forFeature([
+      UserAccount,
+      EmailVerificationToken,
+      PasswordResetToken,
+    ]),
     MailModule,
 
     JwtModule.registerAsync({

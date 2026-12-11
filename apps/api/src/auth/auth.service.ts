@@ -6,6 +6,8 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 
+import { PasswordResetToken } from '../database/entities/password-reset-token.entity.js';
+
 import { createHash, randomBytes } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { EmailVerificationToken } from '../database/entities/email-verification-token.entity.js';
@@ -32,6 +34,9 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly mailService: MailService,
     private readonly configService: ConfigService,
+
+    @InjectRepository(PasswordResetToken)
+    private readonly passwordResetTokenRepository: Repository<PasswordResetToken>,
   ) {}
 
   async register(registerDto: RegisterDto) {
@@ -204,6 +209,121 @@ export class AuthService {
 
       return {
         message: 'Email verified successfully. You can now log in.',
+      };
+    });
+  }
+
+  async forgotPassword(emailInput: string) {
+    const email = emailInput.trim().toLowerCase();
+
+    const resetToken = randomBytes(32).toString('hex');
+    const tokenHash = createHash('sha256').update(resetToken).digest('hex');
+
+    const resetRecord = await this.userRepository.manager.transaction(
+      async (manager) => {
+        const user = await manager.getRepository(UserAccount).findOne({
+          where: { email },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        // Always return the same public response for unknown or
+        // ineligible accounts.
+        if (!user || !user.emailVerifiedAt || user.status !== 'ACTIVE') {
+          return null;
+        }
+
+        const tokenRepository = manager.getRepository(PasswordResetToken);
+        const now = new Date();
+
+        // Invalidate any previously issued unused reset token.
+        await tokenRepository
+          .createQueryBuilder()
+          .update(PasswordResetToken)
+          .set({ usedAt: now })
+          .where('"userId" = :userId', { userId: user.id })
+          .andWhere('"usedAt" IS NULL')
+          .execute();
+
+        const token = tokenRepository.create({
+          userId: user.id,
+          tokenHash,
+          expiresAt: new Date(now.getTime() + 15 * 60 * 1000),
+          usedAt: null,
+        });
+
+        return {
+          email: user.email,
+          token: await tokenRepository.save(token),
+        };
+      },
+    );
+
+    if (resetRecord) {
+      const frontendUrl = this.configService.getOrThrow<string>('FRONTEND_URL');
+
+      const resetUrl = new URL('/reset-password', frontendUrl);
+      resetUrl.searchParams.set('token', resetToken);
+
+      try {
+        await this.mailService.sendPasswordResetEmail(
+          resetRecord.email,
+          resetUrl.toString(),
+        );
+      } catch {
+        // Do not expose whether an account exists through email errors.
+        // Operational logging can be added separately.
+      }
+    }
+
+    return {
+      message:
+        'If an eligible account exists for that email, a password reset link will be sent.',
+    };
+  }
+
+  async resetPassword(token: string, newPassword: string) {
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+
+    return this.userRepository.manager.transaction(async (manager) => {
+      const tokenRepository = manager.getRepository(PasswordResetToken);
+
+      const resetRecord = await tokenRepository.findOne({
+        where: { tokenHash },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      const now = new Date();
+
+      if (!resetRecord || resetRecord.usedAt || resetRecord.expiresAt <= now) {
+        throw new BadRequestException(
+          'Invalid or expired password reset token.',
+        );
+      }
+
+      const userRepository = manager.getRepository(UserAccount);
+
+      const user = await userRepository.findOne({
+        where: { id: resetRecord.userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!user) {
+        throw new BadRequestException(
+          'Invalid or expired password reset token.',
+        );
+      }
+
+      user.passwordHash = await argon2.hash(newPassword, {
+        type: argon2.argon2id,
+      });
+
+      await userRepository.save(user);
+
+      resetRecord.usedAt = now;
+      await tokenRepository.save(resetRecord);
+
+      return {
+        message: 'Password reset successfully. You can now log in.',
       };
     });
   }
