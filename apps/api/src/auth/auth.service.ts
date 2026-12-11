@@ -3,7 +3,14 @@ import {
   ForbiddenException,
   Injectable,
   UnauthorizedException,
+  BadRequestException,
 } from '@nestjs/common';
+
+import { createHash, randomBytes } from 'node:crypto';
+import { ConfigService } from '@nestjs/config';
+import { EmailVerificationToken } from '../database/entities/email-verification-token.entity.js';
+import { MailService } from '../mail/mail.service.js';
+
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as argon2 from 'argon2';
@@ -18,7 +25,13 @@ export class AuthService {
   constructor(
     @InjectRepository(UserAccount)
     private readonly userRepository: Repository<UserAccount>,
+
+    @InjectRepository(EmailVerificationToken)
+    private readonly verificationTokenRepository: Repository<EmailVerificationToken>,
+
     private readonly jwtService: JwtService,
+    private readonly mailService: MailService,
+    private readonly configService: ConfigService,
   ) {}
 
   async register(registerDto: RegisterDto) {
@@ -60,6 +73,35 @@ export class AuthService {
 
       throw error;
     }
+
+    // Generate a cryptographically secure 256-bit token.
+    const verificationToken = randomBytes(32).toString('hex');
+
+    // Store only the SHA-256 hash, never the original token.
+    const tokenHash = createHash('sha256')
+      .update(verificationToken)
+      .digest('hex');
+
+    const verificationTokenRecord = this.verificationTokenRepository.create({
+      userId: savedUser.id,
+      tokenHash,
+      expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+      usedAt: null,
+    });
+
+    await this.verificationTokenRepository.save(verificationTokenRecord);
+
+    // Build the verification URL using the configured frontend origin.
+    const frontendUrl = this.configService.getOrThrow<string>('FRONTEND_URL');
+    const verificationUrl = new URL('/verify-email', frontendUrl);
+
+    verificationUrl.searchParams.set('token', verificationToken);
+
+    // Send the verification email.
+    await this.mailService.sendVerificationEmail(
+      savedUser.email,
+      verificationUrl.toString(),
+    );
 
     return {
       message: 'Registration successful. Please verify your email.',
@@ -119,5 +161,50 @@ export class AuthService {
         status: user.status,
       },
     };
+  }
+
+  async verifyEmail(token: string) {
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+
+    return this.userRepository.manager.transaction(async (manager) => {
+      const verificationToken = await manager
+        .getRepository(EmailVerificationToken)
+        .findOne({
+          where: { tokenHash },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+      const now = new Date();
+
+      if (
+        !verificationToken ||
+        verificationToken.usedAt ||
+        verificationToken.expiresAt <= now
+      ) {
+        throw new BadRequestException('Invalid or expired verification token.');
+      }
+
+      const user = await manager.getRepository(UserAccount).findOne({
+        where: { id: verificationToken.userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!user || user.emailVerifiedAt) {
+        throw new BadRequestException('Invalid or expired verification token.');
+      }
+
+      verificationToken.usedAt = now;
+      await manager
+        .getRepository(EmailVerificationToken)
+        .save(verificationToken);
+
+      user.emailVerifiedAt = now;
+      user.status = 'ACTIVE';
+      await manager.getRepository(UserAccount).save(user);
+
+      return {
+        message: 'Email verified successfully. You can now log in.',
+      };
+    });
   }
 }

@@ -2,13 +2,18 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule, JwtModuleOptions } from '@nestjs/jwt';
 import { TypeOrmModule } from '@nestjs/typeorm';
+
+import { EmailVerificationToken } from '../database/entities/email-verification-token.entity.js';
 import { UserAccount } from '../database/entities/user-account.entity.js';
+import { MailModule } from '../mail/mail.module.js';
+
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([UserAccount]),
+    TypeOrmModule.forFeature([UserAccount, EmailVerificationToken]),
+    MailModule,
 
     JwtModule.registerAsync({
       imports: [ConfigModule],
