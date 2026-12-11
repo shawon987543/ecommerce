@@ -5,6 +5,8 @@ import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
 
+import { MailModule } from './mail/mail.module.js';
+
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -21,7 +23,7 @@ import { AuthModule } from './auth/auth.module.js';
         synchronize: false,
       }),
     }),
-
+    MailModule,
     AuthModule,
   ],
   controllers: [AppController],
