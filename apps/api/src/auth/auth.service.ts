@@ -1,8 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as argon2 from 'argon2';
-import { Repository } from 'typeorm';
-
+import { QueryFailedError, Repository } from 'typeorm';
 import { UserAccount } from '../database/entities/user-account.entity.js';
 import { RegisterDto } from './dto/register.dto.js';
 
@@ -35,7 +34,22 @@ export class AuthService {
       status: 'PENDING_VERIFICATION',
     });
 
-    const savedUser = await this.userRepository.save(user);
+    let savedUser: UserAccount;
+
+    try {
+      savedUser = await this.userRepository.save(user);
+    } catch (error) {
+      if (
+        error instanceof QueryFailedError &&
+        (error as QueryFailedError & { driverError?: { code?: string } })
+          .driverError?.code === '23505'
+      ) {
+        throw new ConflictException(
+          'An account with this email already exists.',
+        );
+      }
+      throw error;
+    }
 
     return {
       message: 'Registration successful. Please verify your email.',
