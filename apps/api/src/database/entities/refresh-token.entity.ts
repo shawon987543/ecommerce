@@ -34,6 +34,12 @@ export class RefreshToken {
   familyId: string;
 
   @Column({
+    type: 'boolean',
+    default: false,
+  })
+  isPersistent: boolean;
+
+  @Column({
     type: 'timestamptz',
   })
   expiresAt: Date;

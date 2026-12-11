@@ -180,6 +180,7 @@ export class AuthService {
       userId: user.id,
       tokenHash,
       familyId,
+      isPersistent: loginDto.rememberMe ?? false,
       expiresAt,
       usedAt: null,
       revokedAt: null,
@@ -198,6 +199,149 @@ export class AuthService {
         status: user.status,
       },
     };
+  }
+
+  async refresh(rawRefreshToken: string) {
+    if (!rawRefreshToken || typeof rawRefreshToken !== 'string') {
+      throw new UnauthorizedException('Invalid refresh token.');
+    }
+
+    const tokenHash = createHash('sha256')
+      .update(rawRefreshToken)
+      .digest('hex');
+
+    const result = await this.userRepository.manager.transaction(
+      async (manager) => {
+        const tokenRepository = manager.getRepository(RefreshToken);
+
+        const tokenRecord = await tokenRepository.findOne({
+          where: { tokenHash },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        const now = new Date();
+
+        if (!tokenRecord) {
+          return { error: true as const };
+        }
+
+        // Reuse of an already rotated token compromises its family.
+        if (tokenRecord.usedAt) {
+          await tokenRepository
+            .createQueryBuilder()
+            .update(RefreshToken)
+            .set({ revokedAt: now })
+            .where('"familyId" = :familyId', {
+              familyId: tokenRecord.familyId,
+            })
+            .andWhere('"revokedAt" IS NULL')
+            .execute();
+
+          return { error: true as const };
+        }
+
+        if (tokenRecord.revokedAt || tokenRecord.expiresAt <= now) {
+          return { error: true as const };
+        }
+
+        const user = await manager.getRepository(UserAccount).findOne({
+          where: { id: tokenRecord.userId },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (!user || !user.emailVerifiedAt || user.status !== 'ACTIVE') {
+          await tokenRepository
+            .createQueryBuilder()
+            .update(RefreshToken)
+            .set({ revokedAt: now })
+            .where('"familyId" = :familyId', {
+              familyId: tokenRecord.familyId,
+            })
+            .andWhere('"revokedAt" IS NULL')
+            .execute();
+
+          return { error: true as const };
+        }
+
+        // Consume the old refresh token.
+        tokenRecord.usedAt = now;
+        await tokenRepository.save(tokenRecord);
+
+        // Generate a replacement refresh token.
+        const newRefreshToken = randomBytes(32).toString('hex');
+
+        const newTokenHash = createHash('sha256')
+          .update(newRefreshToken)
+          .digest('hex');
+
+        const newTokenRecord = tokenRepository.create({
+          userId: tokenRecord.userId,
+          tokenHash: newTokenHash,
+          familyId: tokenRecord.familyId,
+          isPersistent: tokenRecord.isPersistent,
+          expiresAt: tokenRecord.expiresAt,
+          usedAt: null,
+          revokedAt: null,
+        });
+
+        await tokenRepository.save(newTokenRecord);
+
+        const accessToken = await this.jwtService.signAsync({
+          sub: user.id,
+          email: user.email,
+          role: user.role,
+        });
+
+        return {
+          error: false as const,
+          accessToken,
+          refreshToken: newRefreshToken,
+          isPersistent: tokenRecord.isPersistent,
+          expiresAt: tokenRecord.expiresAt,
+        };
+      },
+    );
+
+    if (result.error) {
+      throw new UnauthorizedException('Invalid or expired refresh token.');
+    }
+
+    return result;
+  }
+
+  async logout(rawRefreshToken: string) {
+    if (!rawRefreshToken || typeof rawRefreshToken !== 'string') {
+      return { message: 'Logged out successfully.' };
+    }
+
+    const tokenHash = createHash('sha256')
+      .update(rawRefreshToken)
+      .digest('hex');
+
+    await this.userRepository.manager.transaction(async (manager) => {
+      const tokenRepository = manager.getRepository(RefreshToken);
+
+      const tokenRecord = await tokenRepository.findOne({
+        where: { tokenHash },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!tokenRecord) {
+        return;
+      }
+
+      await tokenRepository
+        .createQueryBuilder()
+        .update(RefreshToken)
+        .set({ revokedAt: new Date() })
+        .where('"familyId" = :familyId', {
+          familyId: tokenRecord.familyId,
+        })
+        .andWhere('"revokedAt" IS NULL')
+        .execute();
+    });
+
+    return { message: 'Logged out successfully.' };
   }
 
   async verifyEmail(token: string) {

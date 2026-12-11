@@ -4,10 +4,10 @@ import {
   HttpCode,
   HttpStatus,
   Post,
+  Req,
   Res,
 } from '@nestjs/common';
-
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 
 import { AuthService } from './auth.service.js';
 import { LoginDto } from './dto/login.dto.js';
@@ -44,6 +44,60 @@ export class AuthController {
 
     const { refreshToken, ...responseBody } = result;
     return responseBody;
+  }
+
+  @Post('refresh')
+  @HttpCode(HttpStatus.OK)
+  async refresh(
+    @Req()
+    request: Request & {
+      cookies?: Record<string, string>;
+    },
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const refreshToken = request.cookies?.refresh_token;
+
+    const result = await this.authService.refresh(refreshToken ?? '');
+
+    response.cookie('refresh_token', result.refreshToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/auth',
+      ...(result.isPersistent
+        ? {
+            maxAge: Math.max(0, result.expiresAt.getTime() - Date.now()),
+          }
+        : {}),
+    });
+
+    return {
+      accessToken: result.accessToken,
+      tokenType: 'Bearer',
+    };
+  }
+
+  @Post('logout')
+  @HttpCode(HttpStatus.OK)
+  async logout(
+    @Req()
+    request: Request & {
+      cookies?: Record<string, string>;
+    },
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const refreshToken = request.cookies?.refresh_token;
+
+    await this.authService.logout(refreshToken ?? '');
+
+    response.clearCookie('refresh_token', {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/auth',
+    });
+
+    return { message: 'Logged out successfully.' };
   }
 
   @Post('verify-email')
