@@ -11,6 +11,7 @@ import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 
 import { PasswordResetToken } from '../database/entities/password-reset-token.entity.js';
+import { RefreshToken } from '../database/entities/refresh-token.entity.js';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { PasswordResetToken } from '../database/entities/password-reset-token.en
       UserAccount,
       EmailVerificationToken,
       PasswordResetToken,
+      RefreshToken,
     ]),
     MailModule,
 
