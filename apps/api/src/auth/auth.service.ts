@@ -1,8 +1,16 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as argon2 from 'argon2';
 import { QueryFailedError, Repository } from 'typeorm';
+
 import { UserAccount } from '../database/entities/user-account.entity.js';
+import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 
 @Injectable()
@@ -10,6 +18,7 @@ export class AuthService {
   constructor(
     @InjectRepository(UserAccount)
     private readonly userRepository: Repository<UserAccount>,
+    private readonly jwtService: JwtService,
   ) {}
 
   async register(registerDto: RegisterDto) {
@@ -48,6 +57,7 @@ export class AuthService {
           'An account with this email already exists.',
         );
       }
+
       throw error;
     }
 
@@ -59,6 +69,54 @@ export class AuthService {
         role: savedUser.role,
         status: savedUser.status,
         createdAt: savedUser.createdAt,
+      },
+    };
+  }
+
+  async login(loginDto: LoginDto) {
+    const email = loginDto.email.trim().toLowerCase();
+
+    const user = await this.userRepository.findOne({
+      where: { email },
+    });
+
+    if (!user) {
+      throw new UnauthorizedException('Invalid email or password.');
+    }
+
+    const passwordIsValid = await argon2.verify(
+      user.passwordHash,
+      loginDto.password,
+    );
+
+    if (!passwordIsValid) {
+      throw new UnauthorizedException('Invalid email or password.');
+    }
+
+    if (!user.emailVerifiedAt) {
+      throw new ForbiddenException(
+        'Please verify your email before logging in.',
+      );
+    }
+
+    if (user.status !== 'ACTIVE') {
+      throw new ForbiddenException('This account is not active.');
+    }
+
+    const accessToken = await this.jwtService.signAsync({
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+    });
+
+    return {
+      accessToken,
+      tokenType: 'Bearer',
+      user: {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        status: user.status,
       },
     };
   }
