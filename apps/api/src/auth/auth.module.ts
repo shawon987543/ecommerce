@@ -13,6 +13,8 @@ import { AuthService } from './auth.service.js';
 import { PasswordResetToken } from '../database/entities/password-reset-token.entity.js';
 import { RefreshToken } from '../database/entities/refresh-token.entity.js';
 
+import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
+
 @Module({
   imports: [
     TypeOrmModule.forFeature([
@@ -38,7 +40,7 @@ import { RefreshToken } from '../database/entities/refresh-token.entity.js';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService],
-  exports: [AuthService, JwtModule],
+  providers: [AuthService, JwtAuthGuard],
+  exports: [AuthService, JwtModule, JwtAuthGuard],
 })
 export class AuthModule {}
