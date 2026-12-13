@@ -3,8 +3,7 @@ import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import styles from "./login.module.css";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+import { apiFetch, saveAuthSession } from "../../lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -20,26 +19,27 @@ export default function LoginPage() {
     event.preventDefault();
     setError("");
 
-    if (!API_URL) {
-      setError("API URL is not configured. Check apps/web/.env.local.");
-      return;
-    }
-
     setLoading(true);
 
     try {
-      const response = await fetch(`${API_URL}/auth/login`, {
-        method: "POST",
-        credentials: "include",
-        headers: {
-          "Content-Type": "application/json",
+      const response = await apiFetch(
+        "/auth/login",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            email: email.trim().toLowerCase(),
+            password,
+            rememberMe,
+          }),
         },
-        body: JSON.stringify({
-          email: email.trim().toLowerCase(),
-          password,
-          rememberMe,
-        }),
-      });
+        {
+          auth: false,
+          retry: false,
+        },
+      );
 
       const data = await response.json();
 
@@ -55,10 +55,8 @@ export default function LoginPage() {
         throw new Error("The server returned an invalid login response.");
       }
 
-      const storage = rememberMe ? localStorage : sessionStorage;
-
-      storage.setItem("accessToken", data.accessToken);
-      storage.setItem("user", JSON.stringify(data.user));
+      // Token Storage
+      saveAuthSession(data.accessToken, data.user, rememberMe);
 
       router.push("/");
     } catch (err) {
