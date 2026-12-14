@@ -1,4 +1,4 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Patch, Req, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiForbiddenResponse,
@@ -7,10 +7,13 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { UserRole } from '@packages/shared';
+
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import type { AuthenticatedRequest } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 
+import { UpdateProfileDto } from './dto/update-profile.dto.js';
 import { UsersService } from './users.service.js';
 
 @ApiTags('Users')
@@ -36,5 +39,44 @@ export class UsersController {
   })
   findAll() {
     return this.usersService.findAll();
+  }
+
+  @Get('me/profile')
+  @Roles(UserRole.CUSTOMER)
+  @ApiOperation({ summary: 'Get the authenticated customer profile' })
+  @ApiResponse({
+    status: 200,
+    description: 'Customer account and profile returned successfully.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Authentication is required.',
+  })
+  @ApiForbiddenResponse({
+    description: 'Only customers can access this endpoint.',
+  })
+  getMyProfile(@Req() request: AuthenticatedRequest) {
+    return this.usersService.getMyProfile(request.user.id);
+  }
+
+  @Patch('me/profile')
+  @Roles(UserRole.CUSTOMER)
+  @ApiOperation({ summary: 'Update the authenticated customer profile' })
+  @ApiResponse({
+    status: 200,
+    description: 'Customer profile updated successfully.',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid profile data.',
+  })
+  @ApiForbiddenResponse({
+    description: 'Only customers can update this profile.',
+  })
+  updateMyProfile(
+    @Req() request: AuthenticatedRequest,
+    @Body() dto: UpdateProfileDto,
+  ) {
+    return this.usersService.updateMyProfile(request.user.id, dto);
   }
 }
