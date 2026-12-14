@@ -24,6 +24,8 @@ import { UserAccount } from '../database/entities/user-account.entity.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 
+import { UserProfile } from '../database/entities/user-profile.entity.js';
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -59,17 +61,52 @@ export class AuthService {
       type: argon2.argon2id,
     });
 
-    const user = this.userRepository.create({
-      email,
-      passwordHash,
-      role: 'CUSTOMER',
-      status: 'PENDING_VERIFICATION',
-    });
+    const verificationToken = randomBytes(32).toString('hex');
+
+    const tokenHash = createHash('sha256')
+      .update(verificationToken)
+      .digest('hex');
 
     let savedUser: UserAccount;
 
     try {
-      savedUser = await this.userRepository.save(user);
+      savedUser = await this.userRepository.manager.transaction(
+        async (manager) => {
+          const userRepository = manager.getRepository(UserAccount);
+          const profileRepository = manager.getRepository(UserProfile);
+          const verificationTokenRepository = manager.getRepository(
+            EmailVerificationToken,
+          );
+
+          const user = userRepository.create({
+            email,
+            passwordHash,
+            role: 'CUSTOMER',
+            status: 'PENDING_VERIFICATION',
+          });
+
+          const createdUser = await userRepository.save(user);
+
+          await profileRepository.insert({
+            userId: createdUser.id,
+            firstName: null,
+            lastName: null,
+            phoneNumber: null,
+            profileImageUrl: null,
+          });
+
+          const verificationTokenRecord = verificationTokenRepository.create({
+            userId: createdUser.id,
+            tokenHash,
+            expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+            usedAt: null,
+          });
+
+          await verificationTokenRepository.save(verificationTokenRecord);
+
+          return createdUser;
+        },
+      );
     } catch (error) {
       if (
         error instanceof QueryFailedError &&
@@ -84,30 +121,11 @@ export class AuthService {
       throw error;
     }
 
-    // Generate a cryptographically secure 256-bit token.
-    const verificationToken = randomBytes(32).toString('hex');
-
-    // Store only the SHA-256 hash, never the original token.
-    const tokenHash = createHash('sha256')
-      .update(verificationToken)
-      .digest('hex');
-
-    const verificationTokenRecord = this.verificationTokenRepository.create({
-      userId: savedUser.id,
-      tokenHash,
-      expiresAt: new Date(Date.now() + 30 * 60 * 1000),
-      usedAt: null,
-    });
-
-    await this.verificationTokenRepository.save(verificationTokenRecord);
-
-    // Build the verification URL using the configured frontend origin.
     const frontendUrl = this.configService.getOrThrow<string>('FRONTEND_URL');
     const verificationUrl = new URL('/verify-email', frontendUrl);
 
     verificationUrl.searchParams.set('token', verificationToken);
 
-    // Send the verification email.
     await this.mailService.sendVerificationEmail(
       savedUser.email,
       verificationUrl.toString(),

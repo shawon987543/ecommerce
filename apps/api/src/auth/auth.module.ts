@@ -16,10 +16,13 @@ import { RefreshToken } from '../database/entities/refresh-token.entity.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { RolesGuard } from './guards/roles.guard.js';
 
+import { UserProfile } from '../database/entities/user-profile.entity.js';
+
 @Module({
   imports: [
     TypeOrmModule.forFeature([
       UserAccount,
+      UserProfile,
       EmailVerificationToken,
       PasswordResetToken,
       RefreshToken,
