@@ -7,6 +7,7 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { DataSource } from 'typeorm';
+import { PasswordResetToken } from '../src/database/entities/password-reset-token.entity.js';
 
 import { UserAccount } from '../src/database/entities/user-account.entity.js';
 import { UserAddress } from '../src/database/entities/user-address.entity.js';
@@ -29,6 +30,7 @@ describe('Users Address API (e2e)', () => {
   let userRepository: ReturnType<DataSource['getRepository']>;
   let addressRepository: ReturnType<DataSource['getRepository']>;
   let refreshTokenRepository: ReturnType<DataSource['getRepository']>;
+  let passwordResetTokenRepository: ReturnType<DataSource['getRepository']>;
   let customerId: string;
   let otherCustomerId: string;
   let customerToken: string;
@@ -76,10 +78,12 @@ describe('Users Address API (e2e)', () => {
     const users = dataSource.getRepository(UserAccount);
     const addresses = dataSource.getRepository(UserAddress);
     const refreshTokens = dataSource.getRepository(RefreshToken);
+    const passwordResetTokens = dataSource.getRepository(PasswordResetToken);
 
     userRepository = users;
     addressRepository = addresses;
     refreshTokenRepository = refreshTokens;
+    passwordResetTokenRepository = passwordResetTokens;
     customerId = randomUUID();
     otherCustomerId = randomUUID();
     adminId = randomUUID();
@@ -151,6 +155,7 @@ describe('Users Address API (e2e)', () => {
 
     await refreshTokenRepository.delete({ userId: customerId });
     await refreshTokenRepository.delete({ userId: otherCustomerId });
+    await passwordResetTokenRepository.delete({ userId: customerId });
 
     await userRepository.update(
       { id: customerId },
@@ -527,5 +532,67 @@ describe('Users Address API (e2e)', () => {
       .get('/users/me/addresses')
       .set('Authorization', `Bearer ${newToken}`)
       .expect(200);
+  });
+
+  it('invalidates existing sessions after a successful password reset', async () => {
+    const rawResetToken = 'a'.repeat(64);
+    const rawRefreshToken = 'b'.repeat(64);
+
+    const resetTokenHash = createHash('sha256')
+      .update(rawResetToken)
+      .digest('hex');
+
+    const refreshTokenHash = createHash('sha256')
+      .update(rawRefreshToken)
+      .digest('hex');
+
+    await passwordResetTokenRepository.save({
+      userId: customerId,
+      tokenHash: resetTokenHash,
+      expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+      usedAt: null,
+    });
+
+    await refreshTokenRepository.save({
+      userId: customerId,
+      tokenHash: refreshTokenHash,
+      familyId: randomUUID(),
+      isPersistent: false,
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      usedAt: null,
+      revokedAt: null,
+    });
+
+    await request(app.getHttpServer())
+      .post('/auth/reset-password')
+      .send({
+        token: rawResetToken,
+        newPassword: 'NewSecurePassword123!',
+      })
+      .expect(200);
+
+    const customer = await userRepository.findOneBy({ id: customerId });
+    const refreshToken = await refreshTokenRepository.findOneBy({
+      tokenHash: refreshTokenHash,
+    });
+    const resetToken = await passwordResetTokenRepository.findOneBy({
+      tokenHash: resetTokenHash,
+    });
+
+    expect(customer?.authVersion).toBe(1);
+    expect(refreshToken?.revokedAt).not.toBeNull();
+    expect(resetToken?.usedAt).not.toBeNull();
+
+    // The previously issued access token must no longer work.
+    await request(app.getHttpServer())
+      .get('/auth/me')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .expect(401);
+
+    // The previous refresh token must no longer work either.
+    await request(app.getHttpServer())
+      .post('/auth/refresh')
+      .set('Cookie', `refresh_token=${rawRefreshToken}`)
+      .expect(401);
   });
 });

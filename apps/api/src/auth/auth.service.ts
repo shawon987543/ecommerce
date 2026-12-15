@@ -539,7 +539,19 @@ export class AuthService {
         type: argon2.argon2id,
       });
 
+      user.authVersion += 1;
+
       await userRepository.save(user);
+
+      const refreshTokenRepository = manager.getRepository(RefreshToken);
+
+      await refreshTokenRepository
+        .createQueryBuilder()
+        .update(RefreshToken)
+        .set({ revokedAt: now })
+        .where('"userId" = :userId', { userId: user.id })
+        .andWhere('"revokedAt" IS NULL')
+        .execute();
 
       resetRecord.usedAt = now;
       await tokenRepository.save(resetRecord);
