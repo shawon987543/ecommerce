@@ -171,52 +171,60 @@ export class AuthService {
       );
     }
 
-    if (user.status !== 'ACTIVE') {
-      throw new ForbiddenException('This account is not active.');
-    }
+    return this.userRepository.manager.transaction(async (manager) => {
+      // Always lock the user before creating a refresh token.
+      const lockedUser = await manager.getRepository(UserAccount).findOne({
+        where: { id: user.id },
+        lock: { mode: 'pessimistic_write' },
+      });
 
-    // Generate access token.
-    const accessToken = await this.jwtService.signAsync({
-      sub: user.id,
-      email: user.email,
-      role: user.role,
+      if (
+        !lockedUser ||
+        !lockedUser.emailVerifiedAt ||
+        lockedUser.status !== 'ACTIVE'
+      ) {
+        throw new ForbiddenException('This account is not active.');
+      }
+
+      const accessToken = await this.jwtService.signAsync({
+        sub: lockedUser.id,
+        email: lockedUser.email,
+        role: lockedUser.role,
+        authVersion: lockedUser.authVersion,
+      });
+      const refreshToken = randomBytes(32).toString('hex');
+      const familyId = randomUUID();
+
+      const tokenHash = createHash('sha256').update(refreshToken).digest('hex');
+
+      const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+      const tokenRepository = manager.getRepository(RefreshToken);
+
+      const refreshTokenRecord = tokenRepository.create({
+        userId: lockedUser.id,
+        tokenHash,
+        familyId,
+        isPersistent: loginDto.rememberMe ?? false,
+        expiresAt,
+        usedAt: null,
+        revokedAt: null,
+      });
+
+      await tokenRepository.save(refreshTokenRecord);
+
+      return {
+        accessToken,
+        refreshToken,
+        tokenType: 'Bearer',
+        user: {
+          id: lockedUser.id,
+          email: lockedUser.email,
+          role: lockedUser.role,
+          status: lockedUser.status,
+        },
+      };
     });
-
-    // Generate a cryptographically secure refresh token.
-    const refreshToken = randomBytes(32).toString('hex');
-
-    // Generate a unique token family ID.
-    const familyId = randomUUID();
-
-    // Store only the SHA-256 hash in the database.
-    const tokenHash = createHash('sha256').update(refreshToken).digest('hex');
-
-    // Refresh token validity: 7 days.
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-
-    const refreshTokenRecord = this.refreshTokenRepository.create({
-      userId: user.id,
-      tokenHash,
-      familyId,
-      isPersistent: loginDto.rememberMe ?? false,
-      expiresAt,
-      usedAt: null,
-      revokedAt: null,
-    });
-
-    await this.refreshTokenRepository.save(refreshTokenRecord);
-
-    return {
-      accessToken,
-      refreshToken,
-      tokenType: 'Bearer',
-      user: {
-        id: user.id,
-        email: user.email,
-        role: user.role,
-        status: user.status,
-      },
-    };
   }
 
   async refresh(rawRefreshToken: string) {
@@ -228,12 +236,36 @@ export class AuthService {
       .update(rawRefreshToken)
       .digest('hex');
 
+    // Read the owner first without acquiring a row lock.
+    const existingToken = await this.refreshTokenRepository.findOne({
+      where: { tokenHash },
+      select: {
+        id: true,
+        userId: true,
+      },
+    });
+
+    if (!existingToken) {
+      throw new UnauthorizedException('Invalid or expired refresh token.');
+    }
+
     const result = await this.userRepository.manager.transaction(
       async (manager) => {
+        const userRepository = manager.getRepository(UserAccount);
         const tokenRepository = manager.getRepository(RefreshToken);
 
+        // Always lock UserAccount before RefreshToken.
+        const user = await userRepository.findOne({
+          where: { id: existingToken.userId },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (!user) {
+          return { error: true as const };
+        }
+
         const tokenRecord = await tokenRepository.findOne({
-          where: { tokenHash },
+          where: { tokenHash, userId: user.id },
           lock: { mode: 'pessimistic_write' },
         });
 
@@ -262,12 +294,7 @@ export class AuthService {
           return { error: true as const };
         }
 
-        const user = await manager.getRepository(UserAccount).findOne({
-          where: { id: tokenRecord.userId },
-          lock: { mode: 'pessimistic_write' },
-        });
-
-        if (!user || !user.emailVerifiedAt || user.status !== 'ACTIVE') {
+        if (!user.emailVerifiedAt || user.status !== 'ACTIVE') {
           await tokenRepository
             .createQueryBuilder()
             .update(RefreshToken)
@@ -308,6 +335,7 @@ export class AuthService {
           sub: user.id,
           email: user.email,
           role: user.role,
+          authVersion: user.authVersion,
         });
 
         return {

@@ -23,7 +23,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { UserRole } from '@packages/shared';
+import { UserRole, UserStatus } from '@packages/shared';
 import { memoryStorage } from 'multer';
 
 import { Roles } from '../auth/decorators/roles.decorator.js';
@@ -36,6 +36,8 @@ import { UsersService } from './users.service.js';
 
 import { CreateUserAddressDto } from './dto/create-user-address.dto.js';
 import { UpdateUserAddressDto } from './dto/update-user-address.dto.js';
+
+import { UpdateUserStatusDto } from './dto/update-user-status.dto.js';
 
 @ApiTags('Users')
 @ApiBearerAuth()
@@ -60,6 +62,38 @@ export class UsersController {
   })
   findAll() {
     return this.usersService.findAll();
+  }
+
+  @Patch(':id/status')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Update a customer account status (ADMIN only)',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Customer account status updated successfully.',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid status or account cannot be updated.',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Customer account not found.',
+  })
+  @ApiForbiddenResponse({
+    description: 'Only administrators can update customer account status.',
+  })
+  updateCustomerStatus(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe()) customerId: string,
+    @Body() dto: UpdateUserStatusDto,
+  ) {
+    return this.usersService.updateCustomerStatus(
+      request.user.id,
+      customerId,
+      dto.status,
+    );
   }
 
   @Get('me/profile')

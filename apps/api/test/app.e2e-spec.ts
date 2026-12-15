@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { RefreshToken } from '../src/database/entities/refresh-token.entity.js';
+import { createHash, randomUUID } from 'node:crypto';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
@@ -27,6 +28,7 @@ describe('Users Address API (e2e)', () => {
   let dataSource: DataSource;
   let userRepository: ReturnType<DataSource['getRepository']>;
   let addressRepository: ReturnType<DataSource['getRepository']>;
+  let refreshTokenRepository: ReturnType<DataSource['getRepository']>;
   let customerId: string;
   let otherCustomerId: string;
   let customerToken: string;
@@ -34,6 +36,7 @@ describe('Users Address API (e2e)', () => {
 
   let adminId: string;
   let adminToken: string;
+  let secondAdminId: string;
 
   beforeAll(async () => {
     const databaseUrl = process.env.DATABASE_URL;
@@ -72,13 +75,15 @@ describe('Users Address API (e2e)', () => {
 
     const users = dataSource.getRepository(UserAccount);
     const addresses = dataSource.getRepository(UserAddress);
+    const refreshTokens = dataSource.getRepository(RefreshToken);
 
     userRepository = users;
     addressRepository = addresses;
-
+    refreshTokenRepository = refreshTokens;
     customerId = randomUUID();
     otherCustomerId = randomUUID();
     adminId = randomUUID();
+    secondAdminId = randomUUID();
 
     await users.save([
       users.create({
@@ -106,6 +111,14 @@ describe('Users Address API (e2e)', () => {
         status: 'ACTIVE',
         emailVerifiedAt: new Date(),
       }),
+      users.create({
+        id: secondAdminId,
+        email: `admin-${secondAdminId}@example.test`,
+        passwordHash: 'e2e-test-password-hash',
+        role: 'ADMIN',
+        status: 'ACTIVE',
+        emailVerifiedAt: new Date(),
+      }),
     ]);
 
     const jwtService = app.get(JwtService);
@@ -114,24 +127,46 @@ describe('Users Address API (e2e)', () => {
       sub: customerId,
       email: `customer-${customerId}@example.test`,
       role: 'CUSTOMER',
+      authVersion: 0,
     });
 
     otherCustomerToken = await jwtService.signAsync({
       sub: otherCustomerId,
       email: `customer-${otherCustomerId}@example.test`,
       role: 'CUSTOMER',
+      authVersion: 0,
     });
 
     adminToken = await jwtService.signAsync({
       sub: adminId,
       email: `admin-${adminId}@example.test`,
       role: 'ADMIN',
+      authVersion: 0,
     });
   });
 
   beforeEach(async () => {
     await addressRepository.delete({ userId: customerId });
     await addressRepository.delete({ userId: otherCustomerId });
+
+    await refreshTokenRepository.delete({ userId: customerId });
+    await refreshTokenRepository.delete({ userId: otherCustomerId });
+
+    await userRepository.update(
+      { id: customerId },
+      {
+        status: 'ACTIVE',
+        authVersion: 0,
+      },
+    );
+
+    await userRepository.update(
+      { id: otherCustomerId },
+      {
+        status: 'ACTIVE',
+        authVersion: 0,
+      },
+    );
   });
 
   afterAll(async () => {
@@ -151,6 +186,12 @@ describe('Users Address API (e2e)', () => {
       if (adminId) {
         await dataSource.getRepository(UserAccount).delete({
           id: adminId,
+        });
+      }
+
+      if (secondAdminId) {
+        await dataSource.getRepository(UserAccount).delete({
+          id: secondAdminId,
         });
       }
     }
@@ -355,5 +396,136 @@ describe('Users Address API (e2e)', () => {
     expect(
       addresses.body.filter((item: { isDefault: boolean }) => item.isDefault),
     ).toHaveLength(1);
+  });
+
+  it('rejects customer access to account status management', async () => {
+    await request(app.getHttpServer())
+      .patch(`/users/${customerId}/status`)
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ status: 'SUSPENDED' })
+      .expect(403);
+  });
+
+  it('rejects an invalid account status', async () => {
+    await request(app.getHttpServer())
+      .patch(`/users/${customerId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'PENDING_VERIFICATION' })
+      .expect(400);
+  });
+
+  it('rejects status changes for unknown users', async () => {
+    await request(app.getHttpServer())
+      .patch(`/users/${randomUUID()}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'SUSPENDED' })
+      .expect(404);
+  });
+
+  it('does not allow changing another admin account status', async () => {
+    await request(app.getHttpServer())
+      .patch(`/users/${secondAdminId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'SUSPENDED' })
+      .expect(400);
+  });
+
+  it('does not allow an admin to change their own status', async () => {
+    await request(app.getHttpServer())
+      .patch(`/users/${adminId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'SUSPENDED' })
+      .expect(400);
+  });
+
+  it('does not increment authVersion when the status remains unchanged', async () => {
+    await request(app.getHttpServer())
+      .patch(`/users/${customerId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'ACTIVE' })
+      .expect(200);
+
+    const customer = await userRepository.findOneBy({ id: customerId });
+
+    expect(customer?.status).toBe('ACTIVE');
+    expect(customer?.authVersion).toBe(0);
+  });
+
+  it('increments authVersion and revokes refresh tokens when suspending a customer', async () => {
+    const rawToken = randomUUID();
+
+    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+
+    await refreshTokenRepository.save({
+      userId: customerId,
+      tokenHash,
+      familyId: randomUUID(),
+      isPersistent: false,
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      usedAt: null,
+      revokedAt: null,
+    });
+
+    await request(app.getHttpServer())
+      .patch(`/users/${customerId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'SUSPENDED' })
+      .expect(200);
+
+    const customer = await userRepository.findOneBy({ id: customerId });
+
+    const refreshToken = await refreshTokenRepository.findOneBy({ tokenHash });
+
+    expect(customer?.status).toBe('SUSPENDED');
+    expect(customer?.authVersion).toBe(1);
+    expect(refreshToken?.revokedAt).not.toBeNull();
+  });
+
+  it('keeps old access tokens invalid after customer reactivation', async () => {
+    // suspend the customer.
+    await request(app.getHttpServer())
+      .patch(`/users/${customerId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'SUSPENDED' })
+      .expect(200);
+
+    // the old token must now be rejected.
+    await request(app.getHttpServer())
+      .get('/users/me/addresses')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .expect(401);
+
+    // reactivate the customer.
+    await request(app.getHttpServer())
+      .patch(`/users/${customerId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'ACTIVE' })
+      .expect(200);
+
+    const customer = await userRepository.findOneBy({ id: customerId });
+
+    expect(customer?.status).toBe('ACTIVE');
+    expect(customer?.authVersion).toBe(2);
+
+    // reactivation must not make the old token valid again.
+    await request(app.getHttpServer())
+      .get('/users/me/addresses')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .expect(401);
+
+    // a newly issued token with the current authVersion should work.
+    const jwtService = app.get(JwtService);
+
+    const newToken = await jwtService.signAsync({
+      sub: customerId,
+      email: `customer-${customerId}@example.test`,
+      role: 'CUSTOMER',
+      authVersion: 2,
+    });
+
+    await request(app.getHttpServer())
+      .get('/users/me/addresses')
+      .set('Authorization', `Bearer ${newToken}`)
+      .expect(200);
   });
 });

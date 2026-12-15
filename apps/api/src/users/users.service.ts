@@ -14,11 +14,13 @@ import { UserProfile } from '../database/entities/user-profile.entity.js';
 import { CloudinaryService } from './cloudinary.service.js';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
 
-import { AddressLabel } from '@packages/shared';
+import { AddressLabel, UserRole, UserStatus } from '@packages/shared';
 
 import { UserAddress } from '../database/entities/user-address.entity.js';
 import { CreateUserAddressDto } from './dto/create-user-address.dto.js';
 import { UpdateUserAddressDto } from './dto/update-user-address.dto.js';
+
+import { RefreshToken } from '../database/entities/refresh-token.entity.js';
 
 const ALLOWED_IMAGE_TYPES = {
   'image/jpeg': 'jpg',
@@ -41,6 +43,9 @@ export class UsersService {
     private readonly addressRepository: Repository<UserAddress>,
 
     private readonly dataSource: DataSource,
+
+    @InjectRepository(RefreshToken)
+    private readonly refreshTokenRepository: Repository<RefreshToken>,
   ) {}
 
   private async lockUserAccount(
@@ -73,6 +78,78 @@ export class UsersService {
       order: {
         createdAt: 'DESC',
       },
+    });
+  }
+
+  async updateCustomerStatus(
+    adminId: string,
+    customerId: string,
+    status: UserStatus.ACTIVE | UserStatus.SUSPENDED,
+  ) {
+    if (adminId === customerId) {
+      throw new BadRequestException(
+        'You cannot change your own account status.',
+      );
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      // Lock the customer account first.
+      const customer = await manager.getRepository(UserAccount).findOne({
+        where: { id: customerId },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!customer) {
+        throw new NotFoundException('Customer account not found.');
+      }
+
+      if (customer.role !== UserRole.CUSTOMER) {
+        throw new BadRequestException('Only customer accounts can be updated.');
+      }
+
+      if (customer.status === UserStatus.PENDING_VERIFICATION) {
+        throw new BadRequestException(
+          'Unverified accounts cannot have their status changed.',
+        );
+      }
+
+      if (customer.status === status) {
+        return {
+          id: customer.id,
+          email: customer.email,
+          role: customer.role,
+          status: customer.status,
+          emailVerifiedAt: customer.emailVerifiedAt,
+          createdAt: customer.createdAt,
+          updatedAt: customer.updatedAt,
+        };
+      }
+
+      customer.status = status;
+      customer.authVersion += 1;
+
+      await manager.getRepository(UserAccount).save(customer);
+
+      if (status === UserStatus.SUSPENDED) {
+        await manager
+          .getRepository(RefreshToken)
+          .createQueryBuilder()
+          .update(RefreshToken)
+          .set({ revokedAt: new Date() })
+          .where('"userId" = :customerId', { customerId })
+          .andWhere('"revokedAt" IS NULL')
+          .execute();
+      }
+
+      return {
+        id: customer.id,
+        email: customer.email,
+        role: customer.role,
+        status: customer.status,
+        emailVerifiedAt: customer.emailVerifiedAt,
+        createdAt: customer.createdAt,
+        updatedAt: customer.updatedAt,
+      };
     });
   }
 

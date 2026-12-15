@@ -15,6 +15,7 @@ interface AccessTokenPayload {
   sub: string;
   email: string;
   role: string;
+  authVersion: number;
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -53,7 +54,12 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Invalid or expired access token.');
     }
 
-    if (!payload.sub || !payload.email) {
+    if (
+      !payload.sub ||
+      !payload.email ||
+      !Number.isInteger(payload.authVersion) ||
+      payload.authVersion < 0
+    ) {
       throw new UnauthorizedException('Invalid access token.');
     }
 
@@ -61,7 +67,12 @@ export class JwtAuthGuard implements CanActivate {
       where: { id: payload.sub },
     });
 
-    if (!user || !user.emailVerifiedAt || user.status !== 'ACTIVE') {
+    if (
+      !user ||
+      !user.emailVerifiedAt ||
+      user.status !== 'ACTIVE' ||
+      user.authVersion !== payload.authVersion
+    ) {
       throw new UnauthorizedException('Account is not authorized.');
     }
 

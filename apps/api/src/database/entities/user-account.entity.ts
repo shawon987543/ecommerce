@@ -40,6 +40,12 @@ export class UserAccount {
   status: string;
 
   @Column({
+    type: 'integer',
+    default: 0,
+  })
+  authVersion: number;
+
+  @Column({
     type: 'timestamptz',
     nullable: true,
   })
