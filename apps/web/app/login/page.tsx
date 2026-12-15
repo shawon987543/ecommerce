@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import styles from "./login.module.css";
 import { apiFetch, saveAuthSession } from "../../lib/api";
+import { UserRole } from "@packages/shared";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -58,7 +59,11 @@ export default function LoginPage() {
       // Token Storage
       saveAuthSession(data.accessToken, data.user, rememberMe);
 
-      router.push("/");
+      if (data.user.role === UserRole.CUSTOMER) {
+        router.push("/account");
+      } else {
+        router.push("/");
+      }
     } catch (err) {
       setError(
         err instanceof Error

@@ -1,10 +1,24 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { fileTypeFromBuffer } from 'file-type';
 import { Repository } from 'typeorm';
 
 import { UserAccount } from '../database/entities/user-account.entity.js';
 import { UserProfile } from '../database/entities/user-profile.entity.js';
+
+import { CloudinaryService } from './cloudinary.service.js';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
+
+const ALLOWED_IMAGE_TYPES = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+} as const;
 
 @Injectable()
 export class UsersService {
@@ -14,6 +28,8 @@ export class UsersService {
 
     @InjectRepository(UserProfile)
     private readonly profileRepository: Repository<UserProfile>,
+
+    private readonly cloudinaryService: CloudinaryService,
   ) {}
 
   async findAll() {
@@ -101,11 +117,58 @@ export class UsersService {
       profile.phoneNumber = dto.phoneNumber;
     }
 
-    if (dto.profileImageUrl !== undefined) {
-      profile.profileImageUrl = dto.profileImageUrl;
+    await this.profileRepository.save(profile);
+
+    return this.getMyProfile(userId);
+  }
+
+  async updateProfileImage(userId: string, file: Express.Multer.File) {
+    if (!file?.buffer?.length) {
+      throw new BadRequestException('An image file is required.');
     }
 
-    await this.profileRepository.save(profile);
+    const detectedType = await fileTypeFromBuffer(file.buffer);
+
+    const expectedExtension =
+      ALLOWED_IMAGE_TYPES[file.mimetype as keyof typeof ALLOWED_IMAGE_TYPES];
+
+    if (
+      !detectedType ||
+      !expectedExtension ||
+      detectedType.ext !== expectedExtension ||
+      detectedType.mime !== file.mimetype
+    ) {
+      throw new BadRequestException(
+        'Only valid JPEG, PNG, and WebP images are allowed.',
+      );
+    }
+
+    const profile = await this.profileRepository.findOne({
+      where: { userId },
+    });
+
+    if (!profile) {
+      throw new NotFoundException('User profile not found.');
+    }
+
+    const uploadedImage = await this.cloudinaryService.uploadProfileImage(
+      file.buffer,
+    );
+
+    try {
+      profile.profileImageUrl = uploadedImage.secureUrl;
+      await this.profileRepository.save(profile);
+    } catch {
+      try {
+        await this.cloudinaryService.deleteImage(uploadedImage.publicId);
+      } catch {
+        // Preserve the original database error.
+      }
+
+      throw new InternalServerErrorException(
+        'Failed to save the uploaded profile image.',
+      );
+    }
 
     return this.getMyProfile(userId);
   }

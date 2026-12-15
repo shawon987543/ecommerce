@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString, IsUrl, MaxLength } from 'class-validator';
+import { IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class UpdateProfileDto {
   @ApiPropertyOptional({
@@ -28,13 +28,4 @@ export class UpdateProfileDto {
   @IsString()
   @MaxLength(20)
   phoneNumber?: string | null;
-
-  @ApiPropertyOptional({
-    example: 'https://res.cloudinary.com/example/profile.jpg',
-    maxLength: 500,
-  })
-  @IsOptional()
-  @IsUrl()
-  @MaxLength(500)
-  profileImageUrl?: string | null;
 }
