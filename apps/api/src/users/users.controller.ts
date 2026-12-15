@@ -6,9 +6,12 @@ import {
   Patch,
   Post,
   Req,
+  Delete,
+  Param,
   UploadedFile,
   UseGuards,
   UseInterceptors,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
@@ -30,6 +33,9 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
 import { UsersService } from './users.service.js';
+
+import { CreateUserAddressDto } from './dto/create-user-address.dto.js';
+import { UpdateUserAddressDto } from './dto/update-user-address.dto.js';
 
 @ApiTags('Users')
 @ApiBearerAuth()
@@ -72,6 +78,59 @@ export class UsersController {
   })
   getMyProfile(@Req() request: AuthenticatedRequest) {
     return this.usersService.getMyProfile(request.user.id);
+  }
+
+  @Get('me/addresses')
+  @Roles(UserRole.CUSTOMER)
+  @ApiOperation({ summary: 'Get the authenticated customer addresses' })
+  @ApiResponse({ status: 200, description: 'Customer addresses retrieved.' })
+  getMyAddresses(@Req() request: AuthenticatedRequest) {
+    return this.usersService.getMyAddresses(request.user.id);
+  }
+
+  @Post('me/addresses')
+  @Roles(UserRole.CUSTOMER)
+  @ApiOperation({ summary: 'Create a customer shipping address' })
+  @ApiResponse({ status: 201, description: 'Address created successfully.' })
+  createMyAddress(
+    @Req() request: AuthenticatedRequest,
+    @Body() dto: CreateUserAddressDto,
+  ) {
+    return this.usersService.createMyAddress(request.user.id, dto);
+  }
+
+  @Patch('me/addresses/:id')
+  @Roles(UserRole.CUSTOMER)
+  @ApiOperation({ summary: 'Update a customer shipping address' })
+  @ApiResponse({ status: 200, description: 'Address updated successfully.' })
+  updateMyAddress(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe()) addressId: string,
+    @Body() dto: UpdateUserAddressDto,
+  ) {
+    return this.usersService.updateMyAddress(request.user.id, addressId, dto);
+  }
+
+  @Patch('me/addresses/:id/default')
+  @Roles(UserRole.CUSTOMER)
+  @ApiOperation({ summary: 'Set a customer default shipping address' })
+  @ApiResponse({ status: 200, description: 'Default address updated.' })
+  setDefaultAddress(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe()) addressId: string,
+  ) {
+    return this.usersService.setDefaultAddress(request.user.id, addressId);
+  }
+
+  @Delete('me/addresses/:id')
+  @Roles(UserRole.CUSTOMER)
+  @ApiOperation({ summary: 'Delete a customer shipping address' })
+  @ApiResponse({ status: 200, description: 'Address deleted successfully.' })
+  deleteMyAddress(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe()) addressId: string,
+  ) {
+    return this.usersService.deleteMyAddress(request.user.id, addressId);
   }
 
   @Patch('me/profile')

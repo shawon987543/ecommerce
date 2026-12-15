@@ -6,13 +6,19 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { fileTypeFromBuffer } from 'file-type';
-import { Repository } from 'typeorm';
+import { DataSource, Repository, EntityManager } from 'typeorm';
 
 import { UserAccount } from '../database/entities/user-account.entity.js';
 import { UserProfile } from '../database/entities/user-profile.entity.js';
 
 import { CloudinaryService } from './cloudinary.service.js';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
+
+import { AddressLabel } from '@packages/shared';
+
+import { UserAddress } from '../database/entities/user-address.entity.js';
+import { CreateUserAddressDto } from './dto/create-user-address.dto.js';
+import { UpdateUserAddressDto } from './dto/update-user-address.dto.js';
 
 const ALLOWED_IMAGE_TYPES = {
   'image/jpeg': 'jpg',
@@ -30,7 +36,28 @@ export class UsersService {
     private readonly profileRepository: Repository<UserProfile>,
 
     private readonly cloudinaryService: CloudinaryService,
+
+    @InjectRepository(UserAddress)
+    private readonly addressRepository: Repository<UserAddress>,
+
+    private readonly dataSource: DataSource,
   ) {}
+
+  private async lockUserAccount(
+    manager: EntityManager,
+    userId: string,
+  ): Promise<void> {
+    const user = await manager
+      .getRepository(UserAccount)
+      .createQueryBuilder('user')
+      .setLock('pessimistic_write')
+      .where('user.id = :userId', { userId })
+      .getOne();
+
+    if (!user) {
+      throw new NotFoundException('User account not found.');
+    }
+  }
 
   async findAll() {
     return this.userRepository.find({
@@ -46,6 +73,140 @@ export class UsersService {
       order: {
         createdAt: 'DESC',
       },
+    });
+  }
+
+  async getMyAddresses(userId: string) {
+    return this.addressRepository.find({
+      where: { userId },
+      order: {
+        isDefault: 'DESC',
+        createdAt: 'ASC',
+      },
+    });
+  }
+
+  async createMyAddress(userId: string, dto: CreateUserAddressDto) {
+    return this.dataSource.transaction(async (manager) => {
+      await this.lockUserAccount(manager, userId);
+      const repository = manager.getRepository(UserAddress);
+
+      const addressCount = await repository.count({
+        where: { userId },
+      });
+
+      const shouldBeDefault = addressCount === 0 || dto.isDefault === true;
+
+      if (shouldBeDefault) {
+        await repository.update(
+          { userId, isDefault: true },
+          { isDefault: false },
+        );
+      }
+
+      const address = repository.create({
+        ...dto,
+        userId,
+        label: dto.label ?? AddressLabel.HOME,
+        isDefault: shouldBeDefault,
+      });
+
+      return repository.save(address);
+    });
+  }
+
+  async updateMyAddress(
+    userId: string,
+    addressId: string,
+    dto: UpdateUserAddressDto,
+  ) {
+    return this.dataSource.transaction(async (manager) => {
+      await this.lockUserAccount(manager, userId);
+      const repository = manager.getRepository(UserAddress);
+
+      const address = await repository.findOne({
+        where: {
+          id: addressId,
+          userId,
+        },
+      });
+
+      if (!address) {
+        throw new NotFoundException('Address not found.');
+      }
+
+      Object.assign(address, dto);
+
+      return repository.save(address);
+    });
+  }
+
+  async setDefaultAddress(userId: string, addressId: string) {
+    return this.dataSource.transaction(async (manager) => {
+      await this.lockUserAccount(manager, userId);
+      const repository = manager.getRepository(UserAddress);
+
+      const address = await repository.findOne({
+        where: {
+          id: addressId,
+          userId,
+        },
+      });
+
+      if (!address) {
+        throw new NotFoundException('Address not found.');
+      }
+
+      if (address.isDefault) {
+        return address;
+      }
+
+      await repository.update(
+        { userId, isDefault: true },
+        { isDefault: false },
+      );
+
+      address.isDefault = true;
+
+      return repository.save(address);
+    });
+  }
+
+  // Address Method
+
+  async deleteMyAddress(userId: string, addressId: string) {
+    return this.dataSource.transaction(async (manager) => {
+      await this.lockUserAccount(manager, userId);
+      const repository = manager.getRepository(UserAddress);
+
+      const address = await repository.findOne({
+        where: {
+          id: addressId,
+          userId,
+        },
+      });
+
+      if (!address) {
+        throw new NotFoundException('Address not found.');
+      }
+
+      const wasDefault = address.isDefault;
+
+      await repository.remove(address);
+
+      if (wasDefault) {
+        const nextDefault = await repository.findOne({
+          where: { userId },
+          order: { createdAt: 'ASC' },
+        });
+
+        if (nextDefault) {
+          nextDefault.isDefault = true;
+          await repository.save(nextDefault);
+        }
+      }
+
+      return { message: 'Address deleted successfully.' };
     });
   }
 
