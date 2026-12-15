@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { fileTypeFromBuffer } from 'file-type';
-import { DataSource, Repository, EntityManager } from 'typeorm';
+import { DataSource, Repository, EntityManager, In } from 'typeorm';
 
 import { UserAccount } from '../database/entities/user-account.entity.js';
 import { UserProfile } from '../database/entities/user-profile.entity.js';
@@ -65,7 +65,7 @@ export class UsersService {
   }
 
   async findAll() {
-    return this.userRepository.find({
+    const users = await this.userRepository.find({
       select: {
         id: true,
         email: true,
@@ -78,6 +78,41 @@ export class UsersService {
       order: {
         createdAt: 'DESC',
       },
+    });
+
+    if (users.length === 0) {
+      return [];
+    }
+
+    const profiles = await this.profileRepository.find({
+      where: {
+        userId: In(users.map((user) => user.id)),
+      },
+      select: {
+        userId: true,
+        firstName: true,
+        lastName: true,
+        profileImageUrl: true,
+      },
+    });
+
+    const profileMap = new Map(
+      profiles.map((profile) => [profile.userId, profile]),
+    );
+
+    return users.map((user) => {
+      const profile = profileMap.get(user.id);
+
+      return {
+        ...user,
+        profile: profile
+          ? {
+              firstName: profile.firstName,
+              lastName: profile.lastName,
+              profileImageUrl: profile.profileImageUrl,
+            }
+          : null,
+      };
     });
   }
 

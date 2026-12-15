@@ -3,7 +3,7 @@ import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import styles from "./login.module.css";
-import { apiFetch, saveAuthSession } from "../../lib/api";
+import { apiFetch, clearAuthSession, saveAuthSession } from "../../lib/api";
 import { UserRole } from "@packages/shared";
 
 export default function LoginPage() {
@@ -61,8 +61,11 @@ export default function LoginPage() {
 
       if (data.user.role === UserRole.CUSTOMER) {
         router.push("/account");
+      } else if (data.user.role === UserRole.ADMIN) {
+        router.push("/admin/customers");
       } else {
-        router.push("/");
+        clearAuthSession();
+        throw new Error("The server returned an unsupported user role.");
       }
     } catch (err) {
       setError(
