@@ -62,7 +62,7 @@ export default function LoginPage() {
       if (data.user.role === UserRole.CUSTOMER) {
         router.push("/account");
       } else if (data.user.role === UserRole.ADMIN) {
-        router.push("/admin/customers");
+        router.push("/admin/brands");
       } else {
         clearAuthSession();
         throw new Error("The server returned an unsupported user role.");
