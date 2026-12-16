@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+
 import {
   LayoutDashboard,
   BarChart3,
@@ -52,7 +53,11 @@ import {
   AlertDialogTitle,
 } from "@repo/ui/components/alert-dialog";
 import { Skeleton } from "@repo/ui/components/skeleton";
-import { apiFetch, clearAuthSession } from "../../../lib/api";
+import {
+  apiFetch,
+  clearAuthSession,
+  getAuthSessionUser,
+} from "../../../lib/api";
 
 import {
   Avatar,
@@ -184,34 +189,19 @@ export default function AdminCustomersPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
 
   useEffect(() => {
-    const storage = localStorage.getItem("accessToken")
-      ? localStorage
-      : sessionStorage.getItem("accessToken")
-        ? sessionStorage
-        : null;
+    const user = getAuthSessionUser();
 
-    if (!storage) {
-      clearAuthSession();
+    if (!user) {
       router.replace("/login");
       return;
     }
 
-    try {
-      const rawUser = storage.getItem("user");
-      if (!rawUser) throw new Error("Missing user session");
-
-      const user = JSON.parse(rawUser) as { role?: string };
-
-      if (user.role !== UserRole.ADMIN) {
-        router.replace("/account");
-        return;
-      }
-
-      setAuthorized(true);
-    } catch {
-      clearAuthSession();
-      router.replace("/login");
+    if (user.role !== UserRole.ADMIN) {
+      router.replace("/account");
+      return;
     }
+
+    setAuthorized(true);
   }, [router]);
 
   const loadCustomers = useCallback(async () => {
@@ -671,8 +661,8 @@ export default function AdminCustomersPage() {
                                 Verified
                               </Badge>
                             ) : (
-                              <Badge className="border border-emerald-300 bg-emerald-100 text-emerald-800 hover:bg-emerald-100">
-                                Verified
+                              <Badge className="border border-amber-300 bg-amber-100 text-amber-800 hover:bg-amber-100">
+                                Not verified
                               </Badge>
                             )}
                           </TableCell>
