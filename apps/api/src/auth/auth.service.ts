@@ -185,6 +185,10 @@ export class AuthService {
       ) {
         throw new ForbiddenException('This account is not active.');
       }
+      // Reject login if the password changed after initial verification.
+      if (lockedUser.passwordHash !== user.passwordHash) {
+        throw new UnauthorizedException('Invalid email or password.');
+      }
 
       const accessToken = await this.jwtService.signAsync({
         sub: lockedUser.id,
