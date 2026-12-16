@@ -48,8 +48,12 @@ export class JwtAuthGuard implements CanActivate {
     let payload: AccessTokenPayload;
 
     try {
-      payload =
-        await this.jwtService.verifyAsync<AccessTokenPayload>(accessToken);
+      payload = await this.jwtService.verifyAsync<AccessTokenPayload>(
+        accessToken,
+        {
+          algorithms: ['HS256'],
+        },
+      );
     } catch {
       throw new UnauthorizedException('Invalid or expired access token.');
     }
