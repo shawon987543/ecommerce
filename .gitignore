@@ -36,3 +36,12 @@ yarn-error.log*
 # Misc
 .DS_Store
 *.pem
+
+# Local database backups
+/backups/
+
+# Local debug logs
+/api-startup.log
+
+# Local editor settings
+/.vscode/
