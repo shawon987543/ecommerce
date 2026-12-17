@@ -3,6 +3,7 @@ import {
   Injectable,
   InternalServerErrorException,
   NotFoundException,
+  Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { fileTypeFromBuffer } from 'file-type';
@@ -30,6 +31,7 @@ const ALLOWED_IMAGE_TYPES = {
 
 @Injectable()
 export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
   constructor(
     @InjectRepository(UserAccount)
     private readonly userRepository: Repository<UserAccount>,
@@ -104,7 +106,13 @@ export class UsersService {
       const profile = profileMap.get(user.id);
 
       return {
-        ...user,
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        status: user.status,
+        emailVerifiedAt: user.emailVerifiedAt,
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
         profile: profile
           ? {
               firstName: profile.firstName,
@@ -217,9 +225,16 @@ export class UsersService {
       }
 
       const address = repository.create({
-        ...dto,
         userId,
         label: dto.label ?? AddressLabel.HOME,
+        recipientName: dto.recipientName,
+        phoneNumber: dto.phoneNumber,
+        addressLine1: dto.addressLine1,
+        addressLine2: dto.addressLine2 ?? null,
+        city: dto.city,
+        state: dto.state ?? null,
+        postalCode: dto.postalCode,
+        country: dto.country,
         isDefault: shouldBeDefault,
       });
 
@@ -357,7 +372,12 @@ export class UsersService {
     }
 
     return {
-      ...user,
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      status: user.status,
+      emailVerifiedAt: user.emailVerifiedAt,
+      createdAt: user.createdAt,
       profile: {
         firstName: profile.firstName,
         lastName: profile.lastName,
@@ -416,31 +436,85 @@ export class UsersService {
       );
     }
 
-    const profile = await this.profileRepository.findOne({
-      where: { userId },
-    });
+    const uploadedImage: {
+      current: {
+        secureUrl: string;
+        publicId: string;
+      } | null;
+    } = { current: null };
 
-    if (!profile) {
-      throw new NotFoundException('User profile not found.');
-    }
-
-    const uploadedImage = await this.cloudinaryService.uploadProfileImage(
-      file.buffer,
-    );
+    let previousPublicId: string | null = null;
 
     try {
-      profile.profileImageUrl = uploadedImage.secureUrl;
-      await this.profileRepository.save(profile);
-    } catch {
-      try {
-        await this.cloudinaryService.deleteImage(uploadedImage.publicId);
-      } catch {
-        // Preserve the original database error.
+      await this.dataSource.transaction(async (manager) => {
+        const profileRepository = manager.getRepository(UserProfile);
+
+        const profile = await profileRepository
+          .createQueryBuilder('profile')
+          .setLock('pessimistic_write')
+          .where('profile.userId = :userId', { userId })
+          .getOne();
+
+        if (!profile) {
+          throw new NotFoundException('User profile not found.');
+        }
+
+        previousPublicId = profile.profileImagePublicId;
+
+        const uploaded = await this.cloudinaryService.uploadProfileImage(
+          file.buffer,
+        );
+        uploadedImage.current = uploaded;
+
+        profile.profileImageUrl = uploaded.secureUrl;
+        profile.profileImagePublicId = uploaded.publicId;
+
+        await profileRepository.save(profile);
+      });
+    } catch (error) {
+      if (uploadedImage.current) {
+        try {
+          await this.cloudinaryService.deleteImage(
+            uploadedImage.current.publicId,
+          );
+        } catch (cleanupError) {
+          this.logger.error(
+            'Failed to clean up the newly uploaded profile image.',
+            cleanupError instanceof Error ? cleanupError.stack : undefined,
+          );
+        }
       }
+
+      if (
+        error instanceof NotFoundException ||
+        error instanceof InternalServerErrorException
+      ) {
+        throw error;
+      }
+
+      this.logger.error(
+        'Failed to update the profile image.',
+        error instanceof Error ? error.stack : undefined,
+      );
 
       throw new InternalServerErrorException(
         'Failed to save the uploaded profile image.',
       );
+    }
+
+    if (
+      previousPublicId &&
+      uploadedImage.current &&
+      previousPublicId !== uploadedImage.current.publicId
+    ) {
+      try {
+        await this.cloudinaryService.deleteImage(previousPublicId);
+      } catch (error) {
+        this.logger.error(
+          'Failed to delete the previous profile image.',
+          error instanceof Error ? error.stack : undefined,
+        );
+      }
     }
 
     return this.getMyProfile(userId);

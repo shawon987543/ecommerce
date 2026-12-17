@@ -23,7 +23,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { UserRole, UserStatus } from '@packages/shared';
+import { UserRole } from '@packages/shared';
 import { memoryStorage } from 'multer';
 
 import { Roles } from '../auth/decorators/roles.decorator.js';

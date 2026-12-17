@@ -263,6 +263,8 @@ export default function AccountPage() {
         uploadedProfile = await uploadResponse.json();
 
         setProfile(uploadedProfile);
+        setSelectedFile(null);
+        setPreviewUrl(null);
       }
 
       const response = await apiFetch("/users/me/profile", {
@@ -298,15 +300,19 @@ export default function AccountPage() {
       setEditing(false);
       setSuccess("Your profile has been updated successfully.");
     } catch (err) {
-      if (uploadedProfile) {
-        setProfile(uploadedProfile);
-      }
-
-      setError(
+      const message =
         err instanceof Error
           ? err.message
-          : "Something went wrong. Please try again.",
-      );
+          : "Something went wrong. Please try again.";
+
+      if (uploadedProfile) {
+        setProfile(uploadedProfile);
+        setError(
+          `Your profile picture was updated, but your personal information could not be saved. ${message}`,
+        );
+      } else {
+        setError(message);
+      }
     } finally {
       setSaving(false);
     }

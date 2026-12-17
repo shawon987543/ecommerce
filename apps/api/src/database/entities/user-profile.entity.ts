@@ -51,6 +51,13 @@ export class UserProfile {
   })
   profileImageUrl: string | null;
 
+  @Column({
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+  })
+  profileImagePublicId: string | null;
+
   @CreateDateColumn({
     type: 'timestamptz',
   })
