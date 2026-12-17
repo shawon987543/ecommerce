@@ -76,7 +76,7 @@ export class AuthController {
       ...(loginDto.rememberMe ? { maxAge: 7 * 24 * 60 * 60 * 1000 } : {}),
     });
 
-    const { refreshToken, ...responseBody } = result;
+    const { refreshToken: _refreshToken, ...responseBody } = result;
     return responseBody;
   }
 

@@ -100,7 +100,9 @@ describe('JwtAuthGuard', () => {
 
   it('rejects a token with an invalid payload', async () => {
     jwtService.verifyAsync.mockResolvedValue({
-      ...payload,
+      sub: payload.sub,
+      email: payload.email,
+      role: payload.role,
       authVersion: -1,
     });
 
@@ -113,9 +115,13 @@ describe('JwtAuthGuard', () => {
 
   it('rejects a token when the account authVersion has changed', async () => {
     userRepository.findOne.mockResolvedValue({
-      ...user,
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      status: user.status,
+      emailVerifiedAt: user.emailVerifiedAt,
       authVersion: 1,
-    });
+    } as UserAccount);
 
     await expect(
       guard.canActivate(createContext('Bearer stale-token')),
@@ -124,9 +130,13 @@ describe('JwtAuthGuard', () => {
 
   it('rejects an unverified account', async () => {
     userRepository.findOne.mockResolvedValue({
-      ...user,
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      status: user.status,
       emailVerifiedAt: null,
-    });
+      authVersion: user.authVersion,
+    } as UserAccount);
 
     await expect(
       guard.canActivate(createContext('Bearer unverified-token')),
@@ -135,9 +145,13 @@ describe('JwtAuthGuard', () => {
 
   it('rejects a suspended account', async () => {
     userRepository.findOne.mockResolvedValue({
-      ...user,
+      id: user.id,
+      email: user.email,
+      role: user.role,
       status: 'SUSPENDED',
-    });
+      emailVerifiedAt: user.emailVerifiedAt,
+      authVersion: user.authVersion,
+    } as UserAccount);
 
     await expect(
       guard.canActivate(createContext('Bearer suspended-token')),

@@ -510,30 +510,52 @@ export class AuthService {
   async resetPassword(token: string, newPassword: string) {
     const tokenHash = createHash('sha256').update(token).digest('hex');
 
+    // Read the token's userId without acquiring a row lock.
+    // The user row must always be locked before the reset-token row.
+    const tokenReference = await this.passwordResetTokenRepository.findOne({
+      where: { tokenHash },
+      select: {
+        id: true,
+        userId: true,
+      },
+    });
+
+    if (!tokenReference) {
+      throw new BadRequestException('Invalid or expired password reset token.');
+    }
+
     return this.userRepository.manager.transaction(async (manager) => {
+      const userRepository = manager.getRepository(UserAccount);
+
+      // Lock order: UserAccount first.
+      const user = await userRepository.findOne({
+        where: { id: tokenReference.userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!user) {
+        throw new BadRequestException(
+          'Invalid or expired password reset token.',
+        );
+      }
+
       const tokenRepository = manager.getRepository(PasswordResetToken);
 
+      // Lock order: PasswordResetToken second.
+      // Re-fetch and validate because the token may have changed
+      // after the initial non-locking lookup.
       const resetRecord = await tokenRepository.findOne({
-        where: { tokenHash },
+        where: {
+          id: tokenReference.id,
+          userId: user.id,
+          tokenHash,
+        },
         lock: { mode: 'pessimistic_write' },
       });
 
       const now = new Date();
 
       if (!resetRecord || resetRecord.usedAt || resetRecord.expiresAt <= now) {
-        throw new BadRequestException(
-          'Invalid or expired password reset token.',
-        );
-      }
-
-      const userRepository = manager.getRepository(UserAccount);
-
-      const user = await userRepository.findOne({
-        where: { id: resetRecord.userId },
-        lock: { mode: 'pessimistic_write' },
-      });
-
-      if (!user) {
         throw new BadRequestException(
           'Invalid or expired password reset token.',
         );
