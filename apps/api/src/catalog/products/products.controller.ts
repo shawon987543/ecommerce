@@ -1,0 +1,100 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import { UserRole } from '@packages/shared';
+
+import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
+import { RolesGuard } from '../../auth/guards/roles.guard.js';
+import { Roles } from '../../auth/decorators/roles.decorator.js';
+
+import { CreateProductDto } from '../dto/create-product.dto.js';
+import { ProductQueryDto } from '../dto/product-query.dto.js';
+import { UpdateProductDto } from '../dto/update-product.dto.js';
+
+import { ProductsService } from './products.service.js';
+
+@ApiTags('Products')
+@Controller('products')
+export class ProductsController {
+  constructor(private readonly productsService: ProductsService) {}
+
+  @Post()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Create a product (Admin)' })
+  @ApiResponse({ status: 201, description: 'Product created.' })
+  create(@Body() dto: CreateProductDto) {
+    return this.productsService.create(dto);
+  }
+
+  @Get()
+  @ApiOperation({ summary: 'Get published products' })
+  @ApiResponse({ status: 200, description: 'Paginated product list.' })
+  findAll(@Query() query: ProductQueryDto) {
+    return this.productsService.findAll(query);
+  }
+
+  // Keep admin routes before the dynamic :slug route.
+  @Get('admin/all')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get all products (Admin)' })
+  findAllForAdmin(@Query() query: ProductQueryDto) {
+    return this.productsService.findAllForAdmin(query);
+  }
+
+  @Get('admin/:id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get a product by ID (Admin)' })
+  findOneForAdmin(@Param('id', ParseUUIDPipe) id: string) {
+    return this.productsService.findOneForAdmin(id);
+  }
+
+  @Get(':slug')
+  @ApiOperation({ summary: 'Get a published product by slug' })
+  findOne(@Param('slug') slug: string) {
+    return this.productsService.findOne(slug);
+  }
+
+  @Patch(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Update a product (Admin)' })
+  @ApiResponse({ status: 200, description: 'Product updated.' })
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateProductDto,
+  ) {
+    return this.productsService.update(id, dto);
+  }
+
+  @Delete(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Archive a product (Admin)' })
+  @ApiResponse({ status: 200, description: 'Product archived.' })
+  remove(@Param('id', ParseUUIDPipe) id: string) {
+    return this.productsService.remove(id);
+  }
+}
