@@ -6,6 +6,10 @@ import {
 import { ProductsService } from './products.service.js';
 import { Product, ProductStatus } from '../entities/product.entity.js';
 import { ProductVariant } from '../entities/product-variant.entity.js';
+import { ProductOption } from '../entities/product-option.entity.js';
+import { ProductOptionValue } from '../entities/product-option-value.entity.js';
+import { ProductVariantOption } from '../entities/product-variant-option.entity.js';
+import { ProductSpecification } from '../entities/product-specification.entity.js';
 
 describe('ProductsService remove', () => {
   const productId = 'product-123';
@@ -267,32 +271,49 @@ describe('ProductsService create', () => {
   const productId = 'product-123';
 
   const createDto = {
-    name: ' Samsung Galaxy S24 ',
-    categoryId,
-    variants: [
-      {
-        name: ' 128GB Black ',
-        sku: ' sam-s24-128-blk ',
-        regularPrice: '89999.00',
-        discountPrice: '84999.00',
-        attributes: {
-          storage: ' 128GB ',
-          colour: ' Black ',
-        },
-      },
-    ],
-  };
+  sku: 'SAM-S24',
+  name: ' Samsung Galaxy S24 ',
+  categoryId,
+  options: [
+    {
+      name: 'Storage',
+      slug: 'storage',
+      values: ['128GB'],
+    },
+    {
+      name: 'Colour',
+      slug: 'colour',
+      values: ['Black'],
+    },
+  ],
+  variants: [
+    {
+      name: ' 128GB Black ',
+      sku: ' sam-s24-128-blk ',
+      regularPrice: '89999.00',
+      discountPrice: '84999.00',
+      isDefault: true,
+      optionSelections: [
+        { optionSlug: 'storage', value: '128GB' },
+        { optionSlug: 'colour', value: 'Black' },
+      ],
+    },
+  ],
+};
 
   let service: ProductsService;
   let productRepository: {
     create: ReturnType<typeof vi.fn>;
     save: ReturnType<typeof vi.fn>;
     findOne: ReturnType<typeof vi.fn>;
+    createQueryBuilder: ReturnType<typeof vi.fn>;
   };
   let variantRepository: {
     create: ReturnType<typeof vi.fn>;
     save: ReturnType<typeof vi.fn>;
     createQueryBuilder: ReturnType<typeof vi.fn>;
+    find: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
   };
   let brandRepository: {
     findOne: ReturnType<typeof vi.fn>;
@@ -320,6 +341,13 @@ describe('ProductsService create', () => {
       variants: [],
     };
 
+    const productQueryBuilder = {
+      withDeleted: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
+      getOne: vi.fn().mockResolvedValue(null),
+    };
+
     productRepository = {
       create: vi.fn((value) => value),
       save: vi.fn(async (value) => ({
@@ -330,6 +358,7 @@ describe('ProductsService create', () => {
         .fn()
         .mockResolvedValueOnce(null)
         .mockResolvedValueOnce(createdProduct),
+      createQueryBuilder: vi.fn().mockReturnValue(productQueryBuilder),
     };
 
     const skuQueryBuilder = {
@@ -338,10 +367,42 @@ describe('ProductsService create', () => {
       getMany: vi.fn().mockResolvedValue([]),
     };
 
-    variantRepository = {
-      create: vi.fn((values) => values),
+    let variantSequence = 0;
+
+variantRepository = {
+  create: vi.fn((value) => value),
+  save: vi.fn(async (values: Record<string, unknown>[]) =>
+    values.map((value) => ({
+      ...value,
+      id: value.id ?? `variant-${++variantSequence}`,
+    })),
+  ),
+  createQueryBuilder: vi.fn().mockReturnValue(skuQueryBuilder),
+  find: vi.fn().mockResolvedValue([]),
+  update: vi.fn().mockResolvedValue({ affected: 0 }),
+};
+
+    let optionSequence = 0;
+    let valueSequence = 0;
+    const optionRepository = {
+      create: vi.fn((value) => value),
+      save: vi.fn(async (value) => ({ ...value, id: `option-${++optionSequence}` })),
+    };
+    const optionValueRepository = {
+      create: vi.fn((value) => value),
+      save: vi.fn(async (values: Record<string, unknown>[]) =>
+        values.map((value: Record<string, unknown>) => ({ ...value, id: `option-value-${++valueSequence}` })),
+      ),
+    };
+    const mappingRepository = {
+      create: vi.fn((value) => value),
       save: vi.fn(async (values) => values),
-      createQueryBuilder: vi.fn().mockReturnValue(skuQueryBuilder),
+      delete: vi.fn().mockResolvedValue({ affected: 0 }),
+      createQueryBuilder: vi.fn(() => ({ where: vi.fn().mockReturnThis(), getCount: vi.fn().mockResolvedValue(0) })),
+    };
+    const specificationRepository = {
+      create: vi.fn((value) => value),
+      save: vi.fn(async (values) => values),
     };
 
     brandRepository = {
@@ -351,7 +412,11 @@ describe('ProductsService create', () => {
     manager = {
       getRepository: vi.fn((entity) => {
         if (entity === Product) return productRepository;
-        if (entity.name === 'ProductVariant') return variantRepository;
+        if (entity === ProductVariant) return variantRepository;
+        if (entity === ProductOption) return optionRepository;
+        if (entity === ProductOptionValue) return optionValueRepository;
+        if (entity === ProductVariantOption) return mappingRepository;
+        if (entity === ProductSpecification) return specificationRepository;
         if (entity.name === 'Brand') return brandRepository;
 
         throw new Error('Unexpected repository requested.');
@@ -378,6 +443,7 @@ describe('ProductsService create', () => {
     expect(dataSource.transaction).toHaveBeenCalledTimes(1);
 
     expect(productRepository.create).toHaveBeenCalledWith({
+      sku: 'SAM-S24',
       name: 'Samsung Galaxy S24',
       slug: 'samsung-galaxy-s24',
       description: null,
@@ -387,20 +453,18 @@ describe('ProductsService create', () => {
       isFeatured: false,
     });
 
-    expect(variantRepository.create).toHaveBeenCalledWith([
-      {
-        productId,
-        name: '128GB Black',
-        sku: 'SAM-S24-128-BLK',
-        attributes: {
-          storage: '128GB',
-          colour: 'Black',
-        },
-        regularPrice: '89999.00',
-        discountPrice: '84999.00',
-        isActive: true,
-      },
-    ]);
+    expect(variantRepository.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+    productId,
+    name: '128GB Black',
+    sku: 'SAM-S24-128-BLK',
+    regularPrice: '89999.00',
+    discountPrice: '84999.00',
+    isDefault: true,
+    isActive: true,
+    combinationHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+  }),
+);
 
     expect(result.id).toBe(productId);
     expect(result.slug).toBe('samsung-galaxy-s24');
@@ -502,6 +566,10 @@ describe('ProductsService create', () => {
         getRepository: vi.fn((entity) => {
           if (entity === Product) return productRepository;
           if (entity === ProductVariant) return variantRepository;
+          if (entity === ProductOption) return {};
+          if (entity === ProductOptionValue) return {};
+          if (entity === ProductVariantOption) return {};
+          if (entity === ProductSpecification) return {};
 
           throw new Error('Unexpected repository requested.');
         }),
@@ -595,6 +663,7 @@ describe('ProductsService create', () => {
             sku: 'sam-s24-256-blk',
             regularPrice: '99999.00',
             discountPrice: null,
+            isDefault: true,
             attributes: {
               storage: '256GB',
               colour: 'Black',
@@ -648,11 +717,13 @@ describe('ProductsService create', () => {
               name: '128GB Black',
               sku: 'sam-s24-128-blk',
               regularPrice: '89999.00',
+              isDefault: true,
             },
             {
               name: '256GB Black',
               sku: 'SAM-S24-128-BLK',
               regularPrice: '99999.00',
+              isDefault: false,
             },
           ],
         }),
@@ -694,6 +765,7 @@ describe('ProductsService create', () => {
               name: '128GB Black',
               sku: 'sam-s24-128-blk',
               regularPrice: '89999.00',
+              isDefault: true,
             },
           ],
         }),
@@ -808,6 +880,7 @@ describe('ProductsService create', () => {
               name: '128GB Black',
               sku: 'sam-s24-128-blk',
               regularPrice: '89999.00',
+              isDefault: true,
             },
           ],
         }),

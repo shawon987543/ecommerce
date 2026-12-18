@@ -27,6 +27,8 @@ import { ProductQueryDto } from '../dto/product-query.dto.js';
 import { UpdateProductDto } from '../dto/update-product.dto.js';
 
 import { ProductsService } from './products.service.js';
+import { AdminProductQueryDto } from '../dto/admin-product-query.dto.js';
+
 
 @ApiTags('Products')
 @Controller('products')
@@ -56,7 +58,7 @@ export class ProductsController {
   @Roles(UserRole.ADMIN)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get all products (Admin)' })
-  findAllForAdmin(@Query() query: ProductQueryDto) {
+  findAllForAdmin(@Query() query: AdminProductQueryDto) {
     return this.productsService.findAllForAdmin(query);
   }
 

@@ -5,7 +5,6 @@ import {
   IsBoolean,
   IsEnum,
   IsNotEmpty,
-  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -17,50 +16,20 @@ import {
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 import { ProductStatus } from '../entities/product.entity.js';
-
-export class CreateProductVariantDto {
-  @ApiProperty({ example: '128GB Black' })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(100)
-  name!: string;
-
-  @ApiProperty({ example: 'SAM-S24-128-BLK' })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(100)
-  sku!: string;
-
-  @ApiPropertyOptional({
-    example: { storage: '128GB', colour: 'Black' },
-    default: {},
-  })
-  @IsOptional()
-  @IsObject()
-  attributes?: Record<string, string>;
-
-  @ApiProperty({ example: '89999.00', type: String })
-  @IsString()
-  @Matches(/^\d{1,10}(\.\d{1,2})?$/)
-  regularPrice!: string;
-
-  @ApiPropertyOptional({
-    example: '84999.00',
-    type: String,
-    nullable: true,
-  })
-  @IsOptional()
-  @IsString()
-  @Matches(/^\d{1,10}(\.\d{1,2})?$/)
-  discountPrice?: string | null;
-
-  @ApiPropertyOptional({ default: true })
-  @ValidateIf((_object, value) => value !== undefined)
-  @IsBoolean()
-  isActive?: boolean;
-}
+import {
+  CreateProductOptionDto,
+  CreateProductVariantDto,
+  ProductSpecificationDto,
+} from './product-variant.dto.js';
 
 export class CreateProductDto {
+  @ApiProperty({ example: 'SAM-S24' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  @Matches(/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/)
+  sku!: string;
+
   @ApiProperty({ example: 'Samsung Galaxy S24' })
   @IsString()
   @IsNotEmpty()
@@ -109,9 +78,57 @@ export class CreateProductDto {
   @IsBoolean()
   isFeatured?: boolean;
 
+  @ApiPropertyOptional({
+    type: [CreateProductOptionDto],
+    example: [
+      {
+        name: 'Storage',
+        slug: 'storage',
+        values: ['128GB', '256GB'],
+      },
+      {
+        name: 'Colour',
+        slug: 'colour',
+        values: ['Black', 'Violet'],
+      },
+    ],
+  })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CreateProductOptionDto)
+  options?: CreateProductOptionDto[];
+
+  @ApiPropertyOptional({
+    type: [ProductSpecificationDto],
+    example: [
+      { name: 'Display', value: '6.2 inch AMOLED' },
+      { name: 'Processor', value: 'Snapdragon 8 Gen 3' },
+    ],
+  })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ProductSpecificationDto)
+  specifications?: ProductSpecificationDto[];
+
   @ApiProperty({
     type: [CreateProductVariantDto],
     minItems: 1,
+    example: [
+      {
+        name: '128GB Black',
+        sku: 'SAM-S24-128-BLK',
+        regularPrice: '89999.00',
+        discountPrice: '84999.00',
+        isDefault: true,
+        isActive: true,
+        optionSelections: [
+          { optionSlug: 'storage', value: '128GB' },
+          { optionSlug: 'colour', value: 'Black' },
+        ],
+      },
+    ],
   })
   @IsArray()
   @ArrayMinSize(1)

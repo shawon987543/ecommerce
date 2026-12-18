@@ -35,9 +35,7 @@ export class CreateProductCore1797014000000 implements MigrationInterface {
           FOREIGN KEY ("brandId")
           REFERENCES "brand"("id")
           ON DELETE SET NULL
-          ON UPDATE CASCADE,
-
-        CONSTRAINT "UQ_product_id_id" UNIQUE ("id")
+          ON UPDATE CASCADE
       )
     `);
 
