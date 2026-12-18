@@ -29,7 +29,6 @@ import { UpdateProductDto } from '../dto/update-product.dto.js';
 import { ProductsService } from './products.service.js';
 import { AdminProductQueryDto } from '../dto/admin-product-query.dto.js';
 
-
 @ApiTags('Products')
 @Controller('products')
 export class ProductsController {
@@ -88,6 +87,16 @@ export class ProductsController {
     @Body() dto: UpdateProductDto,
   ) {
     return this.productsService.update(id, dto);
+  }
+
+  @Patch(':id/restore')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Restore an archived product (Admin)' })
+  @ApiResponse({ status: 200, description: 'Product restored as draft.' })
+  restore(@Param('id', ParseUUIDPipe) id: string) {
+    return this.productsService.restore(id);
   }
 
   @Delete(':id')

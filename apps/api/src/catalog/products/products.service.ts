@@ -1039,7 +1039,7 @@ export class ProductsService {
     };
   }
 
-  async findAllForAdmin(query: ProductQueryDto): Promise<{
+  async findAllForAdmin(query: AdminProductQueryDto): Promise<{
     data: Product[];
     meta: {
       page: number;
@@ -1115,30 +1115,30 @@ export class ProductsService {
   }
 
   async findOneForAdmin(id: string): Promise<Product> {
-  const product = await this.productRepository.findOne({
-    where: { id },
-    relations: {
-      category: true,
-      brand: true,
-      options: {
-        values: true,
-      },
-      specifications: true,
-      variants: {
-        optionSelections: {
-          option: true,
-          optionValue: true,
+    const product = await this.productRepository.findOne({
+      where: { id },
+      relations: {
+        category: true,
+        brand: true,
+        options: {
+          values: true,
+        },
+        specifications: true,
+        variants: {
+          optionSelections: {
+            option: true,
+            optionValue: true,
+          },
         },
       },
-    },
-  });
+    });
 
-  if (!product) {
-    throw new NotFoundException('Product not found.');
+    if (!product) {
+      throw new NotFoundException('Product not found.');
+    }
+
+    return product;
   }
-
-  return product;
-}
 
   async update(id: string, dto: UpdateProductDto): Promise<Product> {
     try {
@@ -1320,6 +1320,39 @@ export class ProductsService {
 
     return {
       message: 'Product archived successfully.',
+    };
+  }
+
+  async restore(id: string): Promise<{ message: string }> {
+    try {
+      await this.dataSource.transaction(async (manager) => {
+        const productRepository = manager.getRepository(Product);
+
+        const product = await productRepository.findOne({
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (!product) {
+          throw new NotFoundException('Product not found.');
+        }
+
+        if (product.status !== ProductStatus.ARCHIVED) {
+          throw new BadRequestException(
+            'Only archived products can be restored.',
+          );
+        }
+
+        product.status = ProductStatus.DRAFT;
+
+        await productRepository.save(product);
+      });
+    } catch (error) {
+      this.handleDatabaseError(error);
+    }
+
+    return {
+      message: 'Product restored successfully as draft.',
     };
   }
 }

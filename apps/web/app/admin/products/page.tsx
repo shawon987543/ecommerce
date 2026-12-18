@@ -238,6 +238,7 @@ export default function AdminProductsPage() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [actionProductId, setActionProductId] = useState<string | null>(null);
 
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -411,6 +412,61 @@ export default function AdminProductsPage() {
         );
       })
       .finally(() => setLoading(false));
+  }
+
+  async function handleProductAction(
+    product: Product,
+    action: "archive" | "restore",
+  ) {
+    const confirmed = window.confirm(
+      action === "archive"
+        ? `Are you sure you want to archive "${product.name}"?`
+        : `Restore "${product.name}" as a draft?`,
+    );
+
+    if (!confirmed) return;
+
+    setActionProductId(product.id);
+    setError("");
+    setLoading(true);
+
+    try {
+      const response = await apiFetch(
+        action === "archive"
+          ? `/products/${product.id}`
+          : `/products/${product.id}/restore`,
+        {
+          method: action === "archive" ? "DELETE" : "PATCH",
+        },
+      );
+
+      if (response.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          await getErrorMessage(
+            response,
+            action === "archive"
+              ? "Unable to archive product."
+              : "Unable to restore product.",
+          ),
+        );
+      }
+
+      await loadProducts();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to complete product action.",
+      );
+    } finally {
+      setActionProductId(null);
+      setLoading(false);
+    }
   }
 
   function clearFilters() {
@@ -881,15 +937,57 @@ export default function AdminProductsPage() {
                                   </span>
                                 </TableCell>
 
-                                <TableCell className="text-right">
-                                  {product.status !== "ARCHIVED" && (
-                                    <Link
-                                      href={`/admin/products/${product.id}/edit`}
-                                      className="inline-flex h-9 items-center rounded-lg border px-3 text-sm font-medium transition-colors hover:bg-muted"
-                                    >
-                                      Edit
-                                    </Link>
-                                  )}
+                                <TableCell>
+                                  <div className="flex items-center justify-end gap-2">
+                                    {product.status === "ARCHIVED" ? (
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={
+                                          loading ||
+                                          actionProductId === product.id
+                                        }
+                                        onClick={() =>
+                                          handleProductAction(
+                                            product,
+                                            "restore",
+                                          )
+                                        }
+                                      >
+                                        {actionProductId === product.id
+                                          ? "Restoring..."
+                                          : "Restore"}
+                                      </Button>
+                                    ) : (
+                                      <>
+                                        <Link
+                                          href={`/admin/products/${product.id}/edit`}
+                                          className="inline-flex h-9 items-center rounded-lg border px-3 text-sm font-medium transition-colors hover:bg-muted"
+                                        >
+                                          Edit
+                                        </Link>
+
+                                        <Button
+                                          size="sm"
+                                          variant="outline"
+                                          disabled={
+                                            loading ||
+                                            actionProductId === product.id
+                                          }
+                                          onClick={() =>
+                                            handleProductAction(
+                                              product,
+                                              "archive",
+                                            )
+                                          }
+                                        >
+                                          {actionProductId === product.id
+                                            ? "Archiving..."
+                                            : "Archive"}
+                                        </Button>
+                                      </>
+                                    )}
+                                  </div>
                                 </TableCell>
                               </TableRow>
                             );
