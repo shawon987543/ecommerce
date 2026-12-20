@@ -150,23 +150,35 @@ function SidebarLink({
   icon: Icon,
   children,
   active = false,
+  href,
 }: {
   icon: React.ElementType;
   children: React.ReactNode;
   active?: boolean;
+  href?: string;
 }) {
-  return (
-    <div
-      className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm ${
-        active
-          ? "bg-[#171717] font-medium text-white"
-          : "text-[#71717a] hover:bg-[#f0f0f0] hover:text-[#18181b]"
-      }`}
-    >
+  const className = `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm ${
+    active
+      ? "bg-[#171717] font-medium text-white"
+      : "text-[#71717a] hover:bg-[#f0f0f0] hover:text-[#18181b]"
+  }`;
+
+  const content = (
+    <>
       <Icon className="size-4 shrink-0" />
       <span>{children}</span>
-    </div>
+    </>
   );
+
+  if (href) {
+    return (
+      <Link href={href} className={className}>
+        {content}
+      </Link>
+    );
+  }
+
+  return <div className={className}>{content}</div>;
 }
 
 export default function AdminCustomersPage() {
@@ -402,7 +414,9 @@ export default function AdminCustomersPage() {
               </p>
               <div className="space-y-1">
                 <SidebarLink icon={ShoppingCart}>Orders</SidebarLink>
-                <SidebarLink icon={Package}>Products</SidebarLink>
+                <SidebarLink icon={Package} href="/admin/products">
+                  Products
+                </SidebarLink>
                 <SidebarLink icon={Users} active>
                   Customers
                 </SidebarLink>
