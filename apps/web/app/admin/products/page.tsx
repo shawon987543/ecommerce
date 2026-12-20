@@ -78,6 +78,15 @@ type Brand = {
   isActive: boolean;
 };
 
+type ProductImage = {
+  id: string;
+  secureUrl: string;
+  publicId: string;
+  altText: string | null;
+  sortOrder: number;
+  isPrimary: boolean;
+};
+
 type Product = {
   id: string;
   sku: string;
@@ -91,6 +100,7 @@ type Product = {
   status: ProductStatus;
   isFeatured: boolean;
   variants: ProductVariant[];
+  images: ProductImage[];
   createdAt: string;
   updatedAt: string;
 };
@@ -868,8 +878,19 @@ export default function AdminProductsPage() {
                               <TableRow key={product.id}>
                                 <TableCell>
                                   <div className="flex min-w-[230px] items-center gap-3">
-                                    <div className="flex size-11 shrink-0 items-center justify-center rounded-lg border bg-muted/50">
-                                      <Package className="size-5 text-muted-foreground" />
+                                    <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-muted/50">
+                                      {product.images?.[0]?.secureUrl ? (
+                                        <img
+                                          src={product.images[0].secureUrl}
+                                          alt={
+                                            product.images[0].altText ||
+                                            product.name
+                                          }
+                                          className="size-full object-cover"
+                                        />
+                                      ) : (
+                                        <Package className="size-5 text-muted-foreground" />
+                                      )}
                                     </div>
 
                                     <div className="min-w-0">

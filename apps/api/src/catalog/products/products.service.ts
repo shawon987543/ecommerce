@@ -873,7 +873,13 @@ export class ProductsService {
         )
         .andWhere('variant.id IS NOT NULL');
     } else {
-      queryBuilder.leftJoinAndSelect('product.variants', 'variant');
+      queryBuilder
+        .leftJoinAndSelect('product.variants', 'variant')
+        .leftJoinAndSelect(
+          'product.images',
+          'image',
+          'image."isPrimary" = TRUE',
+        );
     }
 
     if (query.search?.trim()) {
