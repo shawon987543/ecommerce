@@ -6,6 +6,7 @@ import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 
 import { UserRole } from "@packages/shared";
 import { Button } from "@repo/ui/components/button";
+import { ProductImageManager } from "../../../../../components/admin/products/product-image-manager";
 import {
   apiFetch,
   clearAuthSession,
@@ -185,6 +186,7 @@ export default function EditProductPage() {
   const [authorized, setAuthorized] = useState(false);
   const [loadingProduct, setLoadingProduct] = useState(true);
   const [loadingOptions, setLoadingOptions] = useState(true);
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -853,6 +855,8 @@ export default function EditProductPage() {
                 Mark as featured product
               </label>
             </section>
+
+            <ProductImageManager productId={productId} />
 
             <section className="space-y-4 rounded-xl border bg-background p-5 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">

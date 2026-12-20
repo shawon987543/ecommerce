@@ -143,6 +143,88 @@ export class CloudinaryService {
     });
   }
 
+  async uploadProductImage(
+    buffer: Buffer,
+    productId: string,
+  ): Promise<{ secureUrl: string; publicId: string }> {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+
+      const rejectUpload = (error: unknown): void => {
+        if (settled) {
+          return;
+        }
+
+        settled = true;
+        this.logUploadError(error);
+
+        reject(
+          new InternalServerErrorException('Product image upload failed.'),
+        );
+      };
+
+      const uploadStream = cloudinary.uploader.upload_stream(
+        {
+          folder: `voltique/products/${productId}`,
+          resource_type: 'image',
+          allowed_formats: ['jpg', 'png', 'webp'],
+          transformation: [
+            {
+              width: 1600,
+              height: 1600,
+              crop: 'limit',
+              quality: 'auto',
+              fetch_format: 'auto',
+            },
+          ],
+        },
+        (error, result) => {
+          if (error) {
+            rejectUpload(error);
+            return;
+          }
+
+          if (!result?.secure_url || !result.public_id) {
+            if (!settled) {
+              settled = true;
+              this.logger.error(
+                'Product image upload completed without a secure URL or public ID.',
+              );
+              reject(
+                new InternalServerErrorException(
+                  'Product image upload failed.',
+                ),
+              );
+            }
+            return;
+          }
+
+          if (settled) {
+            return;
+          }
+
+          settled = true;
+
+          resolve({
+            secureUrl: result.secure_url,
+            publicId: result.public_id,
+          });
+        },
+      );
+
+      uploadStream.on('error', rejectUpload);
+
+      const readable = Readable.from([buffer]);
+
+      readable.on('error', (error) => {
+        rejectUpload(error);
+        uploadStream.destroy();
+      });
+
+      readable.pipe(uploadStream);
+    });
+  }
+
   async deleteImage(publicId: string): Promise<void> {
     let result: { result: string };
 

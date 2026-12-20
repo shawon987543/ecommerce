@@ -9,6 +9,7 @@ import { BrandsService } from './brands/brands.service.js';
 import { CategoriesController } from './categories/categories.controller.js';
 import { CategoriesService } from './categories/categories.service.js';
 import { ProductsController } from './products/products.controller.js';
+import { ProductImagesController } from './products/product-images.controller.js';
 import { ProductsService } from './products/products.service.js';
 
 import { Brand } from './entities/brand.entity.js';
@@ -20,12 +21,18 @@ import { ProductVariantOption } from './entities/product-variant-option.entity.j
 import { ProductVariant } from './entities/product-variant.entity.js';
 import { Product } from './entities/product.entity.js';
 
+import { CloudinaryModule } from '../cloudinary/cloudinary.module.js';
+import { ProductImage } from './entities/product-image.entity.js';
+
+import { ProductImagesService } from './products/product-images.service.js';
+
 @Module({
   imports: [
     TypeOrmModule.forFeature([
       Category,
       Brand,
       Product,
+      ProductImage,
       ProductVariant,
       ProductOption,
       ProductOptionValue,
@@ -34,9 +41,20 @@ import { Product } from './entities/product.entity.js';
       UserAccount,
     ]),
     AuthModule,
+    CloudinaryModule,
   ],
-  controllers: [CategoriesController, BrandsController, ProductsController],
-  providers: [CategoriesService, BrandsService, ProductsService],
+  controllers: [
+    CategoriesController,
+    BrandsController,
+    ProductsController,
+    ProductImagesController,
+  ],
+  providers: [
+    CategoriesService,
+    BrandsService,
+    ProductsService,
+    ProductImagesService,
+  ],
   exports: [TypeOrmModule],
 })
 export class CatalogModule {}

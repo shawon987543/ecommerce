@@ -130,6 +130,8 @@ export default function CreateProductPage() {
   const [authorized, setAuthorized] = useState(false);
   const [loadingOptions, setLoadingOptions] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [pendingImages, setPendingImages] = useState<File[]>([]);
+  const [createdProductId, setCreatedProductId] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   const [categories, setCategories] = useState<Category[]>([]);
@@ -440,92 +442,139 @@ export default function CreateProductPage() {
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
-
-    const validationError = validateForm();
-
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
-
-    const payload: CreateProductPayload = {
-      sku: sku.trim(),
-      name: name.trim(),
-      categoryId,
-      status,
-      isFeatured,
-      options: normalizedOptions.map((option) => ({
-        name: option.name.trim(),
-        slug: option.slug,
-        values: option.values,
-      })),
-      specifications: specifications
-        .filter((item) => item.name.trim() && item.value.trim())
-        .map((item) => ({
-          name: item.name.trim(),
-          value: item.value.trim(),
-        })),
-      variants: variants.map((variant) => ({
-        name: variant.name.trim(),
-        sku: variant.sku.trim(),
-        regularPrice: variant.regularPrice,
-        ...(variant.discountPrice
-          ? { discountPrice: variant.discountPrice }
-          : {}),
-        isDefault: variant.id === defaultVariantId,
-        isActive: variant.isActive,
-        optionSelections: normalizedOptions.map((option) => {
-          const value = variant.selections[option.slug];
-
-          if (!value || !option.values.includes(value)) {
-            throw new Error(
-              `Invalid ${option.name} selection for "${variant.name}".`,
-            );
-          }
-
-          return {
-            optionSlug: option.slug,
-            value,
-          };
-        }),
-      })),
-    };
-
-    if (slug.trim()) {
-      payload.slug = slug.trim();
-    }
-
-    if (description.trim()) {
-      payload.description = description.trim();
-    }
-
-    if (brandId) {
-      payload.brandId = brandId;
-    }
-
     setSubmitting(true);
 
     try {
-      const response = await apiFetch("/products", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload),
+      let productId = createdProductId;
+
+      if (!productId) {
+        const validationError = validateForm();
+
+        if (validationError) {
+          setError(validationError);
+          return;
+        }
+
+        const payload: CreateProductPayload = {
+          sku: sku.trim(),
+          name: name.trim(),
+          categoryId,
+          status,
+          isFeatured,
+          options: normalizedOptions.map((option) => ({
+            name: option.name.trim(),
+            slug: option.slug,
+            values: option.values,
+          })),
+          specifications: specifications
+            .filter((item) => item.name.trim() && item.value.trim())
+            .map((item) => ({
+              name: item.name.trim(),
+              value: item.value.trim(),
+            })),
+          variants: variants.map((variant) => ({
+            name: variant.name.trim(),
+            sku: variant.sku.trim(),
+            regularPrice: variant.regularPrice,
+            ...(variant.discountPrice
+              ? { discountPrice: variant.discountPrice }
+              : {}),
+            isDefault: variant.id === defaultVariantId,
+            isActive: variant.isActive,
+            optionSelections: normalizedOptions.map((option) => {
+              const value = variant.selections[option.slug];
+
+              if (!value || !option.values.includes(value)) {
+                throw new Error(
+                  `Invalid ${option.name} selection for "${variant.name}".`,
+                );
+              }
+
+              return {
+                optionSlug: option.slug,
+                value,
+              };
+            }),
+          })),
+        };
+
+        if (slug.trim()) {
+          payload.slug = slug.trim();
+        }
+
+        if (description.trim()) {
+          payload.description = description.trim();
+        }
+
+        if (brandId) {
+          payload.brandId = brandId;
+        }
+
+        const response = await apiFetch("/products", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(payload),
+        });
+
+        if (response.status === 401) {
+          clearAuthSession();
+          router.replace("/login");
+          return;
+        }
+
+        if (!response.ok) {
+          throw new Error(
+            await getErrorMessage(response, "Unable to create product."),
+          );
+        }
+
+        const createdProduct: { id: string } = await response.json();
+
+        if (!createdProduct?.id) {
+          throw new Error(
+            "Product was created, but the API did not return its ID. Check the product list before retrying.",
+          );
+        }
+
+        productId = createdProduct.id;
+        setCreatedProductId(productId);
+      }
+
+      if (pendingImages.length === 0) {
+        router.push("/admin/products");
+        router.refresh();
+        return;
+      }
+
+      const formData = new FormData();
+
+      pendingImages.forEach((file) => {
+        formData.append("images", file);
       });
 
-      if (response.status === 401) {
+      const imageResponse = await apiFetch(`/products/${productId}/images`, {
+        method: "POST",
+        body: formData,
+      });
+
+      if (imageResponse.status === 401) {
         clearAuthSession();
         router.replace("/login");
         return;
       }
 
-      if (!response.ok) {
+      if (!imageResponse.ok) {
         throw new Error(
-          await getErrorMessage(response, "Unable to create product."),
+          await getErrorMessage(
+            imageResponse,
+            "Product created, but image upload failed. Submit again to retry image upload.",
+          ),
         );
       }
 
+      setPendingImages([]);
       router.push("/admin/products");
       router.refresh();
     } catch (err) {
@@ -697,6 +746,95 @@ export default function CreateProductPage() {
                 />
                 Mark as featured product
               </label>
+            </section>
+
+            <section className="space-y-4 rounded-xl border bg-background p-5 sm:p-6">
+              <div>
+                <h2 className="text-lg font-semibold">Product images</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Select up to 10 JPG, PNG or WebP images. Maximum 5 MB per
+                  image. Images will upload after the product is created.
+                </p>
+              </div>
+
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+                disabled={createdProductId !== null || submitting}
+                onChange={(event) => {
+                  const selected = Array.from(event.target.files ?? []);
+                  event.target.value = "";
+
+                  if (pendingImages.length + selected.length > 10) {
+                    setError("A product can have a maximum of 10 images.");
+                    return;
+                  }
+
+                  const allowedTypes = [
+                    "image/jpeg",
+                    "image/png",
+                    "image/webp",
+                  ];
+
+                  for (const file of selected) {
+                    if (!allowedTypes.includes(file.type)) {
+                      setError(
+                        `${file.name}: only JPG, PNG and WebP are allowed.`,
+                      );
+                      return;
+                    }
+
+                    if (file.size > 5 * 1024 * 1024) {
+                      setError(`${file.name}: image size cannot exceed 5 MB.`);
+                      return;
+                    }
+                  }
+
+                  setError("");
+                  setPendingImages((current) => [...current, ...selected]);
+                }}
+                className="block w-full text-sm file:mr-3 file:rounded-lg file:border file:bg-background file:px-3 file:py-2"
+              />
+
+              {pendingImages.length > 0 && (
+                <div className="space-y-2">
+                  {pendingImages.map((file, index) => (
+                    <div
+                      key={`${file.name}-${file.lastModified}-${index}`}
+                      className="flex items-center justify-between gap-3 rounded-lg border p-3 text-sm"
+                    >
+                      <span className="truncate">{file.name}</span>
+
+                      <button
+                        type="button"
+                        disabled={submitting || createdProductId !== null}
+                        onClick={() =>
+                          setPendingImages((current) =>
+                            current.filter(
+                              (_, itemIndex) => itemIndex !== index,
+                            ),
+                          )
+                        }
+                        className="shrink-0 text-destructive hover:underline disabled:opacity-50"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <p className="text-xs text-muted-foreground">
+                {pendingImages.length} of 10 images selected.
+              </p>
+
+              {createdProductId && (
+                <p className="text-sm text-amber-700">
+                  Product created. Complete the image upload using the button
+                  below.
+                </p>
+              )}
             </section>
 
             <section className="space-y-4 rounded-xl border bg-background p-5 sm:p-6">
@@ -1020,7 +1158,13 @@ export default function CreateProductPage() {
               </Button>
 
               <Button type="submit" disabled={submitting}>
-                {submitting ? "Creating product..." : "Create product"}
+                {submitting
+                  ? createdProductId
+                    ? "Uploading images..."
+                    : "Creating product..."
+                  : createdProductId
+                    ? "Retry image upload"
+                    : "Create product"}
               </Button>
             </div>
           </form>

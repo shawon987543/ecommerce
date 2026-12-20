@@ -14,6 +14,7 @@ import type { Relation } from 'typeorm';
 
 import { Brand } from './brand.entity.js';
 import { Category } from './category.entity.js';
+import { ProductImage } from './product-image.entity.js';
 import { ProductOption } from './product-option.entity.js';
 import { ProductSpecification } from './product-specification.entity.js';
 import { ProductVariant } from './product-variant.entity.js';
@@ -83,6 +84,11 @@ export class Product {
     (specification) => specification.product,
   )
   specifications: Relation<ProductSpecification[]>;
+
+  @OneToMany(() => ProductImage, (image) => image.product, {
+    cascade: false,
+  })
+  images: Relation<ProductImage[]>;
 
   @DeleteDateColumn({ type: 'timestamptz', nullable: true })
   deletedAt: Date | null;

@@ -1119,6 +1119,7 @@ export class ProductsService {
       where: { id },
       relations: {
         category: true,
+        images: true,
         brand: true,
         options: {
           values: true,
