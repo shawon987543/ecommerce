@@ -845,6 +845,11 @@ export class ProductsService {
           'variant',
           'variant."isActive" = TRUE',
         )
+        .leftJoinAndSelect(
+          'product.images',
+          'image',
+          'image."isPrimary" = TRUE',
+        )
         .andWhere('product.status = :status', {
           status: ProductStatus.PUBLISHED,
         })
@@ -1078,11 +1083,18 @@ export class ProductsService {
       .createQueryBuilder('product')
       .leftJoinAndSelect('product.category', 'category')
       .leftJoinAndSelect('product.brand', 'brand')
+      .leftJoinAndSelect('product.images', 'image')
+      .leftJoinAndSelect('product.options', 'option')
+      .leftJoinAndSelect('option.values', 'optionValue')
+      .leftJoinAndSelect('product.specifications', 'specification')
       .leftJoinAndSelect(
         'product.variants',
         'variant',
         'variant."isActive" = TRUE',
       )
+      .leftJoinAndSelect('variant.optionSelections', 'selection')
+      .leftJoinAndSelect('selection.option', 'selectionOption')
+      .leftJoinAndSelect('selection.optionValue', 'selectionOptionValue')
       .where('product.slug = :slug', { slug })
       .andWhere('product.status = :status', {
         status: ProductStatus.PUBLISHED,
@@ -1091,26 +1103,28 @@ export class ProductsService {
       .andWhere('variant.id IS NOT NULL')
       .andWhere(
         `
-        product."categoryId" IN (
-          WITH RECURSIVE visible_categories AS (
-            SELECT category.id
-            FROM "category" AS category
-            WHERE
-              category."parentId" IS NULL
-              AND category."isActive" = TRUE
+      product."categoryId" IN (
+        WITH RECURSIVE visible_categories AS (
+          SELECT category.id
+          FROM "category" AS category
+          WHERE
+            category."parentId" IS NULL
+            AND category."isActive" = TRUE
 
-            UNION
+          UNION
 
-            SELECT child.id
-            FROM "category" AS child
-            INNER JOIN visible_categories AS parent
-              ON child."parentId" = parent.id
-            WHERE child."isActive" = TRUE
-          )
-          SELECT id FROM visible_categories
+          SELECT child.id
+          FROM "category" AS child
+          INNER JOIN visible_categories AS parent
+            ON child."parentId" = parent.id
+          WHERE child."isActive" = TRUE
         )
-      `,
+        SELECT id FROM visible_categories
       )
+    `,
+      )
+      .orderBy('image.sortOrder', 'ASC')
+      .addOrderBy('image.createdAt', 'ASC')
       .getOne();
 
     if (!product) {
