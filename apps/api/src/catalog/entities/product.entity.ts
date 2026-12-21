@@ -16,6 +16,7 @@ import { Brand } from './brand.entity.js';
 import { Category } from './category.entity.js';
 import { ProductImage } from './product-image.entity.js';
 import { ProductOption } from './product-option.entity.js';
+import { ProductReview } from './product-review.entity.js';
 import { ProductSpecification } from './product-specification.entity.js';
 import { ProductVariant } from './product-variant.entity.js';
 
@@ -89,6 +90,11 @@ export class Product {
     cascade: false,
   })
   images: Relation<ProductImage[]>;
+
+  @OneToMany(() => ProductReview, (review) => review.product, {
+    cascade: false,
+  })
+  reviews: Relation<ProductReview[]>;
 
   @DeleteDateColumn({ type: 'timestamptz', nullable: true })
   deletedAt: Date | null;

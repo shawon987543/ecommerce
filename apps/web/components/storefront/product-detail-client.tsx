@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import type { ProductDetail, ProductDetailVariant } from "@/lib/catalog";
+import ProductReviews from "@/components/storefront/product-reviews";
 
 type Props = {
   product: ProductDetail;
@@ -279,6 +280,10 @@ export default function ProductDetailClient({ product }: Props) {
           </div>
         </section>
       )}
+      {/* Product Reviews */}
+      <section className="lg:col-span-2">
+        <ProductReviews productId={product.id} />
+      </section>
     </div>
   );
 }
