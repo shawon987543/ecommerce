@@ -27,6 +27,52 @@ export type ProductVariant = {
   isActive: boolean;
 };
 
+export type ProductOptionValue = {
+  id: string;
+  optionId: string;
+  value: string;
+};
+
+export type ProductOption = {
+  id: string;
+  productId: string;
+  name: string;
+  slug: string;
+  values: ProductOptionValue[];
+};
+
+export type ProductSpecification = {
+  id: string;
+  productId: string;
+  name: string;
+  value: string;
+};
+
+export type ProductVariantSelection = {
+  variantId: string;
+  optionId: string;
+  productId: string;
+  optionValueId: string;
+  option: {
+    id: string;
+    name: string;
+    slug: string;
+  };
+  optionValue: ProductOptionValue;
+};
+
+export type ProductDetailVariant = ProductVariant & {
+  productId: string;
+  combinationHash: string;
+  optionSelections: ProductVariantSelection[];
+};
+
+export type ProductDetail = Omit<Product, "variants"> & {
+  variants: ProductDetailVariant[];
+  options: ProductOption[];
+  specifications: ProductSpecification[];
+};
+
 export type Brand = {
   id: string;
   name: string;
@@ -117,8 +163,8 @@ export async function getProducts(
   );
 }
 
-export async function getProductBySlug(slug: string): Promise<Product> {
-  return fetchCatalog<Product>(`/products/${encodeURIComponent(slug)}`);
+export async function getProductBySlug(slug: string): Promise<ProductDetail> {
+  return fetchCatalog<ProductDetail>(`/products/${encodeURIComponent(slug)}`);
 }
 
 export async function getBrands(): Promise<Brand[]> {
