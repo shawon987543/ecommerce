@@ -70,6 +70,13 @@ export class ProductsController {
     return this.productsService.findOneForAdmin(id);
   }
 
+  @Get(':slug/related')
+  @ApiOperation({ summary: 'Get related published products by category' })
+  @ApiResponse({ status: 200, description: 'Related products.' })
+  findRelated(@Param('slug') slug: string, @Query('limit') limit?: string) {
+    return this.productsService.findRelated(slug, limit);
+  }
+
   @Get(':slug')
   @ApiOperation({ summary: 'Get a published product by slug' })
   findOne(@Param('slug') slug: string) {

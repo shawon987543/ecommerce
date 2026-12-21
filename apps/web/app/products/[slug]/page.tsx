@@ -1,6 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getProductBySlug } from "@/lib/catalog";
+import {
+  getProductBySlug,
+  getRelatedProducts,
+  type Product,
+} from "@/lib/catalog";
 import ProductDetailClient from "@/components/storefront/product-detail-client";
 
 type PageProps = {
@@ -22,6 +26,14 @@ export default async function ProductDetailPage({ params }: PageProps) {
     }
 
     throw error;
+  }
+
+  let relatedProducts: Product[] = [];
+
+  try {
+    relatedProducts = await getRelatedProducts(product.slug, 8);
+  } catch (error) {
+    console.error("Failed to load related products:", error);
   }
 
   return (
@@ -46,7 +58,10 @@ export default async function ProductDetailPage({ params }: PageProps) {
           <span className="font-medium text-slate-900">{product.name}</span>
         </nav>
 
-        <ProductDetailClient product={product} />
+        <ProductDetailClient
+          product={product}
+          relatedProducts={relatedProducts}
+        />
       </div>
     </main>
   );

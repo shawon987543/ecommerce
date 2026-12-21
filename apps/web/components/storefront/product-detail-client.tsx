@@ -1,10 +1,16 @@
 "use client";
 import { useMemo, useState } from "react";
-import type { ProductDetail, ProductDetailVariant } from "@/lib/catalog";
+import { ProductCard } from "@/components/storefront/product-card";
+import type {
+  Product,
+  ProductDetail,
+  ProductDetailVariant,
+} from "@/lib/catalog";
 import ProductReviews from "@/components/storefront/product-reviews";
 
 type Props = {
   product: ProductDetail;
+  relatedProducts: Product[];
 };
 
 function formatPrice(price: string) {
@@ -19,7 +25,10 @@ function getVariantPrice(variant: ProductDetailVariant) {
   return variant.discountPrice ?? variant.regularPrice;
 }
 
-export default function ProductDetailClient({ product }: Props) {
+export default function ProductDetailClient({
+  product,
+  relatedProducts,
+}: Props) {
   const images = useMemo(
     () => [...product.images].sort((a, b) => a.sortOrder - b.sortOrder),
     [product.images],
@@ -284,6 +293,25 @@ export default function ProductDetailClient({ product }: Props) {
       <section className="lg:col-span-2">
         <ProductReviews productId={product.id} />
       </section>
+      {relatedProducts.length > 0 && (
+        <section className="lg:col-span-2">
+          <div className="mb-6">
+            <h2 className="text-2xl font-bold text-slate-950">
+              Related Products
+            </h2>
+
+            <p className="mt-2 text-sm text-slate-500">
+              Explore more products from this category.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {relatedProducts.map((relatedProduct) => (
+              <ProductCard key={relatedProduct.id} product={relatedProduct} />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

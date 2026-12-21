@@ -1078,6 +1078,44 @@ export class ProductsService {
     };
   }
 
+  async findRelated(slug: string, limit?: string): Promise<Product[]> {
+    const currentProduct = await this.findOne(slug);
+
+    const parsedLimit = limit === undefined ? 8 : Number(limit);
+
+    if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 12) {
+      throw new BadRequestException(
+        'Limit must be an integer between 1 and 12.',
+      );
+    }
+
+    return this.productRepository
+      .createQueryBuilder('product')
+      .leftJoinAndSelect('product.category', 'category')
+      .leftJoinAndSelect('product.brand', 'brand')
+      .leftJoinAndSelect(
+        'product.variants',
+        'variant',
+        'variant."isActive" = TRUE',
+      )
+      .leftJoinAndSelect('product.images', 'image', 'image."isPrimary" = TRUE')
+      .where('product.categoryId = :categoryId', {
+        categoryId: currentProduct.categoryId,
+      })
+      .andWhere('product.id != :productId', {
+        productId: currentProduct.id,
+      })
+      .andWhere('product.status = :status', {
+        status: ProductStatus.PUBLISHED,
+      })
+      .andWhere('(brand.id IS NULL OR brand."isActive" = TRUE)')
+      .andWhere('variant.id IS NOT NULL')
+      .orderBy('product.createdAt', 'DESC')
+      .addOrderBy('product.id', 'ASC')
+      .take(parsedLimit)
+      .getMany();
+  }
+
   async findOne(slug: string): Promise<Product> {
     const product = await this.productRepository
       .createQueryBuilder('product')

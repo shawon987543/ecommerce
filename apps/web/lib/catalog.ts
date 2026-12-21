@@ -167,6 +167,15 @@ export async function getProductBySlug(slug: string): Promise<ProductDetail> {
   return fetchCatalog<ProductDetail>(`/products/${encodeURIComponent(slug)}`);
 }
 
+export async function getRelatedProducts(
+  slug: string,
+  limit = 8,
+): Promise<Product[]> {
+  return fetchCatalog<Product[]>(
+    `/products/${encodeURIComponent(slug)}/related?limit=${limit}`,
+  );
+}
+
 export async function getBrands(): Promise<Brand[]> {
   return fetchCatalog<Brand[]>("/brands");
 }
