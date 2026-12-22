@@ -1,5 +1,6 @@
 ﻿import Link from "next/link";
 import { ProductCard } from "@/components/storefront/product-card";
+import { SelectField } from "@repo/ui/components/select";
 import {
   getBrands,
   getCategories,
@@ -12,6 +13,8 @@ type SearchParams = {
   categoryId?: string;
   brandId?: string;
   isFeatured?: string;
+  minPrice?: string;
+  maxPrice?: string;
   page?: string;
   sortBy?: string;
   sortOrder?: string;
@@ -27,6 +30,14 @@ function validSortBy(value?: string): ProductQuery["sortBy"] {
 
 function validSortOrder(value?: string): ProductQuery["sortOrder"] {
   return value === "ASC" ? "ASC" : "DESC";
+}
+
+function validPrice(value?: string): number | undefined {
+  if (!value?.trim()) return undefined;
+
+  const price = Number(value);
+
+  return Number.isFinite(price) && price >= 0 ? price : undefined;
 }
 
 function createPageUrl(current: SearchParams, page: number) {
@@ -60,6 +71,8 @@ export default async function ProductsPage({
       params.isFeatured === "true" || params.isFeatured === "false"
         ? params.isFeatured
         : undefined,
+    minPrice: validPrice(params.minPrice),
+    maxPrice: validPrice(params.maxPrice),
     page,
     limit: 12,
     sortBy: validSortBy(params.sortBy),
@@ -97,7 +110,7 @@ export default async function ProductsPage({
         <form
           action="/products"
           method="GET"
-          className="mb-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+          className="mb-8 rounded-2xl border border-slate-200 bg-slate-50 p-5 shadow-sm"
         >
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
             <div className="lg:col-span-2">
@@ -126,20 +139,21 @@ export default async function ProductsPage({
                 Category
               </label>
 
-              <select
+              <SelectField
                 id="categoryId"
                 name="categoryId"
+                aria-label="Category"
                 defaultValue={params.categoryId ?? ""}
-                className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-blue-500"
-              >
-                <option value="">All categories</option>
-
-                {categories.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-              </select>
+                triggerClassName="h-11 rounded-lg"
+                placeholder="All categories"
+                items={[
+                  { value: null, label: "All categories" },
+                  ...categories.map((category) => ({
+                    value: category.id,
+                    label: category.name,
+                  })),
+                ]}
+              />
             </div>
 
             <div>
@@ -150,20 +164,21 @@ export default async function ProductsPage({
                 Brand
               </label>
 
-              <select
+              <SelectField
                 id="brandId"
                 name="brandId"
+                aria-label="Brand"
                 defaultValue={params.brandId ?? ""}
-                className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-blue-500"
-              >
-                <option value="">All brands</option>
-
-                {brands.map((brand) => (
-                  <option key={brand.id} value={brand.id}>
-                    {brand.name}
-                  </option>
-                ))}
-              </select>
+                triggerClassName="h-11 rounded-lg"
+                placeholder="All brands"
+                items={[
+                  { value: null, label: "All brands" },
+                  ...brands.map((brand) => ({
+                    value: brand.id,
+                    label: brand.name,
+                  })),
+                ]}
+              />
             </div>
 
             <div>
@@ -174,15 +189,17 @@ export default async function ProductsPage({
                 Sort by
               </label>
 
-              <select
+              <SelectField
                 id="sortBy"
                 name="sortBy"
+                aria-label="Sort by"
                 defaultValue={query.sortBy}
-                className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-blue-500"
-              >
-                <option value="createdAt">Newest</option>
-                <option value="name">Product name</option>
-              </select>
+                triggerClassName="h-11 rounded-lg"
+                items={[
+                  { value: "createdAt", label: "Newest" },
+                  { value: "name", label: "Product name" },
+                ]}
+              />
             </div>
 
             <div>
@@ -193,15 +210,17 @@ export default async function ProductsPage({
                 Sort order
               </label>
 
-              <select
+              <SelectField
                 id="sortOrder"
                 name="sortOrder"
+                aria-label="Sort order"
                 defaultValue={query.sortOrder}
-                className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-blue-500"
-              >
-                <option value="DESC">Descending</option>
-                <option value="ASC">Ascending</option>
-              </select>
+                triggerClassName="h-11 rounded-lg"
+                items={[
+                  { value: "DESC", label: "Descending" },
+                  { value: "ASC", label: "Ascending" },
+                ]}
+              />
             </div>
 
             <div>
@@ -212,16 +231,57 @@ export default async function ProductsPage({
                 Product type
               </label>
 
-              <select
+              <SelectField
                 id="isFeatured"
                 name="isFeatured"
+                aria-label="Product type"
                 defaultValue={params.isFeatured ?? ""}
-                className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-blue-500"
+                triggerClassName="h-11 rounded-lg"
+                placeholder="All products"
+                items={[
+                  { value: null, label: "All products" },
+                  { value: "true", label: "Featured only" },
+                  { value: "false", label: "Non-featured only" },
+                ]}
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="minPrice"
+                className="mb-2 block text-sm font-medium text-slate-700"
               >
-                <option value="">All products</option>
-                <option value="true">Featured only</option>
-                <option value="false">Non-featured only</option>
-              </select>
+                Minimum price
+              </label>
+              <input
+                id="minPrice"
+                name="minPrice"
+                type="number"
+                min="0"
+                step="0.01"
+                defaultValue={params.minPrice ?? ""}
+                placeholder="Min price"
+                className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-blue-500"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="maxPrice"
+                className="mb-2 block text-sm font-medium text-slate-700"
+              >
+                Maximum price
+              </label>
+              <input
+                id="maxPrice"
+                name="maxPrice"
+                type="number"
+                min="0"
+                step="0.01"
+                defaultValue={params.maxPrice ?? ""}
+                placeholder="Max price"
+                className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-blue-500"
+              />
             </div>
 
             <div className="flex items-end gap-3">
@@ -263,7 +323,7 @@ export default async function ProductsPage({
             ))}
           </div>
         ) : (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-20 text-center">
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-6 py-20 text-center">
             <h3 className="text-lg font-semibold text-slate-900">
               No products found
             </h3>

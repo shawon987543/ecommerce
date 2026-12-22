@@ -3,6 +3,8 @@
   categoryId?: string;
   brandId?: string;
   isFeatured?: "true" | "false";
+  minPrice?: number;
+  maxPrice?: number;
   page?: number;
   limit?: number;
   sortBy?: "name" | "createdAt";

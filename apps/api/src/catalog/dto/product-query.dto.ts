@@ -2,6 +2,7 @@
 import {
   IsIn,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   IsUUID,
@@ -30,6 +31,32 @@ export class ProductQueryDto {
   @IsOptional()
   @IsIn(['true', 'false'])
   isFeatured?: string;
+
+  @ApiPropertyOptional({
+    example: 1000,
+    minimum: 0,
+    maximum: 9999999999.99,
+    description: 'Minimum effective variant price',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(9999999999.99)
+  minPrice?: number;
+
+  @ApiPropertyOptional({
+    example: 50000,
+    minimum: 0,
+    maximum: 9999999999.99,
+    description: 'Maximum effective variant price',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(9999999999.99)
+  maxPrice?: number;
 
   @ApiPropertyOptional({ example: 1, default: 1 })
   @IsOptional()

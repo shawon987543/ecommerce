@@ -902,6 +902,47 @@ export class ProductsService {
         );
     }
 
+    if (
+      query.minPrice !== undefined &&
+      query.maxPrice !== undefined &&
+      query.minPrice > query.maxPrice
+    ) {
+      throw new BadRequestException(
+        'Minimum price cannot be greater than maximum price.',
+      );
+    }
+
+    if (query.minPrice !== undefined || query.maxPrice !== undefined) {
+      const priceConditions = [
+        'price_variant."productId" = product.id',
+        'price_variant."isActive" = TRUE',
+      ];
+      const priceParameters: Record<string, number> = {};
+
+      if (query.minPrice !== undefined) {
+        priceConditions.push(
+          'COALESCE(price_variant."discountPrice", price_variant."regularPrice") >= :minPrice',
+        );
+        priceParameters.minPrice = query.minPrice;
+      }
+
+      if (query.maxPrice !== undefined) {
+        priceConditions.push(
+          'COALESCE(price_variant."discountPrice", price_variant."regularPrice") <= :maxPrice',
+        );
+        priceParameters.maxPrice = query.maxPrice;
+      }
+
+      queryBuilder.andWhere(
+        `EXISTS (
+          SELECT 1
+          FROM "productVariant" AS price_variant
+          WHERE ${priceConditions.join(' AND ')}
+        )`,
+        priceParameters,
+      );
+    }
+
     if (query.search?.trim()) {
       const search = `%${query.search.trim()}%`;
 
