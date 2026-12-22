@@ -33,6 +33,14 @@ import { ProductVariantOption } from './product-variant-option.entity.js';
   'CHK_productVariant_lowStockThreshold_non_negative',
   '"lowStockThreshold" >= 0',
 )
+@Check(
+  'CHK_productVariant_reservedStockQuantity_non_negative',
+  '"reservedStockQuantity" >= 0',
+)
+@Check(
+  'CHK_productVariant_reservedStockQuantity_not_exceed_stock',
+  '"reservedStockQuantity" <= "stockQuantity"',
+)
 export class ProductVariant {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -75,6 +83,9 @@ export class ProductVariant {
 
   @Column({ type: 'integer', default: 0 })
   stockQuantity: number;
+
+  @Column({ type: 'integer', default: 0 })
+  reservedStockQuantity: number;
 
   @Column({ type: 'integer', default: 5 })
   lowStockThreshold: number;

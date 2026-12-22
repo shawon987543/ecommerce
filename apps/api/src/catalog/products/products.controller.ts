@@ -30,6 +30,7 @@ import { UpdateProductDto } from '../dto/update-product.dto.js';
 import { ProductsService } from './products.service.js';
 import { AdminProductQueryDto } from '../dto/admin-product-query.dto.js';
 import { AdjustStockDto } from '../dto/adjust-stock.dto.js';
+import { ReserveStockDto } from '../dto/reserve-stock.dto.js';
 import type { AuthenticatedRequest } from '../../auth/guards/jwt-auth.guard.js';
 
 @ApiTags('Products')
@@ -108,6 +109,30 @@ export class ProductsController {
     @Body() dto: UpdateProductDto,
   ) {
     return this.productsService.update(id, dto);
+  }
+
+  @Post('variants/:variantId/reservations')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Reserve variant stock (Admin)' })
+  reserveStock(
+    @Param('variantId', ParseUUIDPipe) variantId: string,
+    @Body() dto: ReserveStockDto,
+  ) {
+    return this.productsService.reserveStock(variantId, dto.quantity);
+  }
+
+  @Post('variants/:variantId/reservations/release')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Release reserved variant stock (Admin)' })
+  releaseReservedStock(
+    @Param('variantId', ParseUUIDPipe) variantId: string,
+    @Body() dto: ReserveStockDto,
+  ) {
+    return this.productsService.releaseReservedStock(variantId, dto.quantity);
   }
 
   @Post('variants/:variantId/stock-adjustments')

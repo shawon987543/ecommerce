@@ -735,6 +735,7 @@ export class ProductsService {
         isDefault: variant.isDefault,
         isActive: variant.isActive ?? true,
         stockQuantity: variant.stockQuantity,
+        reservedStockQuantity: 0,
         lowStockThreshold: variant.lowStockThreshold,
         combinationHash,
         selections: normalizedSelections,
@@ -783,6 +784,14 @@ export class ProductsService {
 
       variant.stockQuantity =
         variant.stockQuantity ?? existingVariant?.stockQuantity ?? 0;
+      variant.reservedStockQuantity =
+        existingVariant?.reservedStockQuantity ?? 0;
+
+      if (variant.stockQuantity < variant.reservedStockQuantity) {
+        throw new BadRequestException(
+          'Physical stock cannot be lower than reserved stock.',
+        );
+      }
 
       variant.lowStockThreshold =
         variant.lowStockThreshold ?? existingVariant?.lowStockThreshold ?? 5;
@@ -1208,6 +1217,12 @@ export class ProductsService {
         throw new BadRequestException('Stock cannot be negative.');
       }
 
+      if (quantityAfter < variant.reservedStockQuantity) {
+        throw new BadRequestException(
+          'Physical stock cannot be lower than reserved stock.',
+        );
+      }
+
       variant.stockQuantity = quantityAfter;
       await variantRepository.save(variant);
       await transactionRepository.save(
@@ -1222,6 +1237,66 @@ export class ProductsService {
       );
 
       return variant;
+    });
+  }
+
+  async reserveStock(
+    variantId: string,
+    quantity: number,
+  ): Promise<ProductVariant> {
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      throw new BadRequestException(
+        'Reservation quantity must be a positive integer.',
+      );
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const repository = manager.getRepository(ProductVariant);
+      const variant = await repository.findOne({
+        where: { id: variantId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!variant) throw new NotFoundException('Product variant not found.');
+
+      const availableStock =
+        variant.stockQuantity - variant.reservedStockQuantity;
+      if (quantity > availableStock) {
+        throw new BadRequestException(
+          'Reservation quantity exceeds available stock.',
+        );
+      }
+
+      variant.reservedStockQuantity += quantity;
+      return repository.save(variant);
+    });
+  }
+
+  async releaseReservedStock(
+    variantId: string,
+    quantity: number,
+  ): Promise<ProductVariant> {
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      throw new BadRequestException(
+        'Release quantity must be a positive integer.',
+      );
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const repository = manager.getRepository(ProductVariant);
+      const variant = await repository.findOne({
+        where: { id: variantId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!variant) throw new NotFoundException('Product variant not found.');
+
+      if (quantity > variant.reservedStockQuantity) {
+        throw new BadRequestException(
+          'Release quantity exceeds reserved stock.',
+        );
+      }
+
+      variant.reservedStockQuantity -= quantity;
+      return repository.save(variant);
     });
   }
 
