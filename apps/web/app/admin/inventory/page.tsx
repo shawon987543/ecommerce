@@ -1,6 +1,26 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  Package,
+  Boxes,
+  Users,
+  ShoppingCart,
+  Store,
+  Zap,
+  LayoutDashboard,
+  BarChart3,
+  Folder,
+  CreditCard,
+  Mail,
+  HelpCircle,
+  ShieldCheck,
+  FileText,
+  MessageSquare,
+  Calendar,
+} from "lucide-react";
+import { Button } from "@repo/ui/components/button";
 import { apiFetch } from "@/lib/api";
 
 type Variant = {
@@ -53,6 +73,39 @@ async function readError(response: Response) {
   } catch {
     return "Request failed.";
   }
+}
+
+function SidebarItem({
+  icon: Icon,
+  children,
+  href,
+  active = false,
+}: {
+  icon: React.ElementType;
+  children: React.ReactNode;
+  href?: string;
+  active?: boolean;
+}) {
+  const className = `flex items-center gap-3 rounded-lg px-3 py-2.5 ${
+    active
+      ? "bg-[#171717] font-medium text-emerald-400"
+      : "text-[#a1a1aa] hover:bg-[#171717] hover:text-white"
+  }`;
+
+  const content = (
+    <>
+      <Icon className="size-4 shrink-0" />
+      <span>{children}</span>
+    </>
+  );
+
+  return href ? (
+    <Link href={href} className={className}>
+      {content}
+    </Link>
+  ) : (
+    <div className={className}>{content}</div>
+  );
 }
 
 export default function InventoryPage() {
@@ -242,278 +295,368 @@ export default function InventoryPage() {
   };
 
   return (
-    <main className="min-h-screen bg-slate-50 p-5 md:p-8">
-      <div className="mx-auto max-w-7xl space-y-7">
-        <header>
-          <p className="text-sm font-medium text-blue-600">Store operations</p>
-          <h1 className="mt-1 text-3xl font-bold text-slate-900">
-            Inventory Management
-          </h1>
-          <p className="mt-2 text-sm text-slate-500">
-            Track physical, reserved and available stock across product
-            variants.
-          </p>
-        </header>
-
-        {error && (
-          <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
-
-        {success && (
-          <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700">
-            {success}
-          </div>
-        )}
-
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          {[
-            { label: "Total physical stock", value: totalPhysical },
-            { label: "Total reserved stock", value: totalReserved },
-            { label: "Total available stock", value: totalAvailable },
-            { label: "Low-stock variants", value: lowStock },
-            { label: "Out-of-stock variants", value: outOfStock },
-          ].map((item) => (
-            <div
-              key={item.label}
-              className="rounded-xl border border-slate-200 bg-white p-5"
-            >
-              <p className="text-sm text-slate-500">{item.label}</p>
-              <p className="mt-2 text-3xl font-bold text-slate-900">
-                {loading ? "..." : item.value.toLocaleString()}
+    <div className="min-h-screen bg-muted/30 text-foreground">
+      <div className="flex min-h-screen">
+        <aside className="hidden w-64 shrink-0 flex-col border-r border-[#202124] bg-[#090a0b] text-white lg:flex">
+          <div className="flex h-16 items-center gap-3 border-b border-[#202124] px-5">
+            <span className="flex size-9 items-center justify-center rounded-xl bg-emerald-600">
+              <Zap className="size-5" />
+            </span>
+            <div>
+              <p className="text-sm font-semibold">Voltique</p>
+              <p className="text-[10px] uppercase tracking-widest text-zinc-500">
+                Dashboard
               </p>
             </div>
-          ))}
-        </section>
-
-        <section className="rounded-xl border border-slate-200 bg-white">
-          <div className="flex flex-col gap-3 border-b border-slate-200 p-5 sm:flex-row sm:items-center sm:justify-between">
-            <h2 className="text-lg font-semibold text-slate-900">
-              Product variant stock
-            </h2>
-
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search product, variant or SKU..."
-              className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm outline-none focus:border-blue-500 sm:max-w-xs"
-            />
           </div>
+          <nav className="flex-1 space-y-6 overflow-y-auto p-4 text-sm text-zinc-400">
+            <section>
+              <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
+                Overview
+              </p>
+              <div className="space-y-1">
+                <SidebarItem icon={LayoutDashboard}>Dashboard</SidebarItem>
+                <SidebarItem icon={BarChart3}>Analytics</SidebarItem>
+                <SidebarItem icon={Store}>eCommerce</SidebarItem>
+                <SidebarItem icon={Users}>CRM</SidebarItem>
+                <SidebarItem icon={Folder}>Project</SidebarItem>
+                <SidebarItem icon={CreditCard}>Finance</SidebarItem>
+                <SidebarItem icon={Users}>HR</SidebarItem>
+                <SidebarItem icon={Mail}>Marketing</SidebarItem>
+                <SidebarItem icon={HelpCircle}>Academy</SidebarItem>
+                <SidebarItem icon={Package}>Logistics</SidebarItem>
+                <SidebarItem icon={ShieldCheck}>SaaS</SidebarItem>
+                <SidebarItem icon={BarChart3}>Charts</SidebarItem>
+              </div>
+            </section>
+            <section>
+              <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
+                Commerce
+              </p>
+              <div className="space-y-1">
+                <SidebarItem icon={ShoppingCart}>Orders</SidebarItem>
+                <SidebarItem icon={Boxes} href="/admin/inventory" active>
+                  Inventory
+                </SidebarItem>
+                <SidebarItem icon={Package} href="/admin/products">
+                  Products
+                </SidebarItem>
+                <SidebarItem icon={Users} href="/admin/customers">
+                  Customers
+                </SidebarItem>
+                <SidebarItem icon={FileText}>Invoices</SidebarItem>
+                <SidebarItem icon={Store}>Store operations</SidebarItem>
+              </div>
+            </section>
+            <section>
+              <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
+                Apps
+              </p>
+              <div className="space-y-1">
+                <SidebarItem icon={Mail}>Mail</SidebarItem>
+                <SidebarItem icon={MessageSquare}>Chat</SidebarItem>
+                <SidebarItem icon={Folder}>Files</SidebarItem>
+                <SidebarItem icon={Calendar}>Calendar</SidebarItem>
+              </div>
+            </section>
+          </nav>
+          <div className="border-t border-[#202124] p-4 text-sm">
+            Administrator<p className="text-xs text-zinc-500">Admin</p>
+          </div>
+        </aside>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-                <tr>
-                  <th className="px-5 py-3">Product</th>
-                  <th className="px-5 py-3">Variant / SKU</th>
-                  <th className="px-5 py-3">Physical</th>
-                  <th className="px-5 py-3">Reserved</th>
-                  <th className="px-5 py-3">Available</th>
-                  <th className="px-5 py-3">Threshold</th>
-                  <th className="px-5 py-3">Status</th>
-                  <th className="px-5 py-3">Actions</th>
-                </tr>
-              </thead>
+        <div className="min-w-0 flex-1">
+          <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b bg-[#f8fafb] px-4 sm:px-6">
+            <span className="text-sm text-muted-foreground">
+              Dashboard / Commerce / Inventory
+            </span>
+            <span className="flex size-8 items-center justify-center rounded-full bg-emerald-100 text-xs font-semibold text-emerald-800">
+              AD
+            </span>
+          </header>
+          <main className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6 lg:p-6">
+            <header>
+              <p className="text-sm font-medium text-muted-foreground">
+                Store operations
+              </p>
+              <h1 className="mt-1 text-3xl font-semibold tracking-tight text-foreground">
+                Inventory Management
+              </h1>
+              <p className="mt-2 text-sm text-slate-500">
+                Track physical, reserved and available stock across product
+                variants.
+              </p>
+            </header>
 
-              <tbody className="divide-y divide-slate-100">
-                {rows.map(({ product, variant }) => {
-                  const available =
-                    variant.stockQuantity - variant.reservedStockQuantity;
+            {error && (
+              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {error}
+              </div>
+            )}
 
-                  const status =
-                    available === 0
-                      ? "Out of stock"
-                      : available <= variant.lowStockThreshold
-                        ? "Low stock"
-                        : "In stock";
+            {success && (
+              <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700">
+                {success}
+              </div>
+            )}
 
-                  return (
-                    <tr key={variant.id}>
-                      <td className="px-5 py-4 font-medium text-slate-900">
-                        {product.name}
-                        <p className="mt-1 text-xs text-slate-400">
-                          {product.sku}
-                        </p>
-                      </td>
+            <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+              {[
+                { label: "Total physical stock", value: totalPhysical },
+                { label: "Total reserved stock", value: totalReserved },
+                { label: "Total available stock", value: totalAvailable },
+                { label: "Low-stock variants", value: lowStock },
+                { label: "Out-of-stock variants", value: outOfStock },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className="rounded-xl border border-border/80 bg-card p-5 shadow-sm"
+                >
+                  <p className="text-sm text-slate-500">{item.label}</p>
+                  <p className="mt-2 text-3xl font-bold text-slate-900">
+                    {loading ? "..." : item.value.toLocaleString()}
+                  </p>
+                </div>
+              ))}
+            </section>
 
-                      <td className="px-5 py-4 text-slate-600">
-                        {variant.name}
-                        <p className="mt-1 text-xs text-slate-400">
-                          {variant.sku}
-                        </p>
-                      </td>
+            <section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm">
+              <div className="flex flex-col gap-3 border-b border-slate-200 p-5 sm:flex-row sm:items-center sm:justify-between">
+                <h2 className="text-lg font-semibold text-slate-900">
+                  Product variant stock
+                </h2>
 
-                      <td className="px-5 py-4 font-semibold text-slate-900">
-                        {variant.stockQuantity}
-                      </td>
+                <input
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search product, variant or SKU..."
+                  className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm outline-none focus:border-blue-500 sm:max-w-xs"
+                />
+              </div>
 
-                      <td className="px-5 py-4 font-semibold text-amber-700">
-                        {variant.reservedStockQuantity}
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="px-5 py-3">Product</th>
+                      <th className="px-5 py-3">Variant / SKU</th>
+                      <th className="px-5 py-3">Physical</th>
+                      <th className="px-5 py-3">Reserved</th>
+                      <th className="px-5 py-3">Available</th>
+                      <th className="px-5 py-3">Threshold</th>
+                      <th className="px-5 py-3">Status</th>
+                      <th className="px-5 py-3">Actions</th>
+                    </tr>
+                  </thead>
 
-                      <td className="px-5 py-4 font-semibold text-blue-700">
-                        {available}
-                      </td>
+                  <tbody className="divide-y divide-slate-100">
+                    {rows.map(({ product, variant }) => {
+                      const available =
+                        variant.stockQuantity - variant.reservedStockQuantity;
 
-                      <td className="px-5 py-4 text-slate-600">
-                        {variant.lowStockThreshold}
-                      </td>
+                      const status =
+                        available === 0
+                          ? "Out of stock"
+                          : available <= variant.lowStockThreshold
+                            ? "Low stock"
+                            : "In stock";
 
-                      <td className="px-5 py-4">
-                        <span
-                          className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                            status === "In stock"
-                              ? "bg-green-100 text-green-700"
-                              : status === "Low stock"
-                                ? "bg-amber-100 text-amber-700"
-                                : "bg-red-100 text-red-700"
+                      return (
+                        <tr key={variant.id}>
+                          <td className="px-5 py-4 font-medium text-slate-900">
+                            {product.name}
+                            <p className="mt-1 text-xs text-slate-400">
+                              {product.sku}
+                            </p>
+                          </td>
+
+                          <td className="px-5 py-4 text-slate-600">
+                            {variant.name}
+                            <p className="mt-1 text-xs text-slate-400">
+                              {variant.sku}
+                            </p>
+                          </td>
+
+                          <td className="px-5 py-4 font-semibold text-slate-900">
+                            {variant.stockQuantity}
+                          </td>
+
+                          <td className="px-5 py-4 font-semibold text-amber-700">
+                            {variant.reservedStockQuantity}
+                          </td>
+
+                          <td className="px-5 py-4 font-semibold text-blue-700">
+                            {available}
+                          </td>
+
+                          <td className="px-5 py-4 text-slate-600">
+                            {variant.lowStockThreshold}
+                          </td>
+
+                          <td className="px-5 py-4">
+                            <span
+                              className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                                status === "In stock"
+                                  ? "bg-green-100 text-green-700"
+                                  : status === "Low stock"
+                                    ? "bg-amber-100 text-amber-700"
+                                    : "bg-red-100 text-red-700"
+                              }`}
+                            >
+                              {status}
+                            </span>
+                          </td>
+
+                          <td className="px-5 py-4">
+                            <div className="flex min-w-36 flex-wrap gap-2">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  openAction({ product, variant }, "adjust")
+                                }
+                              >
+                                Adjust
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                className="bg-emerald-700 text-white hover:bg-emerald-800"
+                                onClick={() =>
+                                  openAction({ product, variant }, "replenish")
+                                }
+                              >
+                                Replenish
+                              </Button>
+
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  openAction({ product, variant }, "reserve")
+                                }
+                                disabled={available === 0}
+                              >
+                                Reserve
+                              </Button>
+
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  openAction({ product, variant }, "release")
+                                }
+                                disabled={variant.reservedStockQuantity === 0}
+                              >
+                                Release
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+
+                    {!loading && rows.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan={8}
+                          className="px-5 py-10 text-center text-slate-500"
+                        >
+                          No inventory variants found.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm">
+              <div className="border-b border-slate-200 p-5">
+                <h2 className="text-lg font-semibold text-slate-900">
+                  Inventory transaction history
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  Latest 50 physical stock adjustments and replenishments.
+                  Reservation operations are not included in this history.
+                </p>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="px-5 py-3">Type</th>
+                      <th className="px-5 py-3">Product / Variant</th>
+                      <th className="px-5 py-3">Change</th>
+                      <th className="px-5 py-3">Before</th>
+                      <th className="px-5 py-3">After</th>
+                      <th className="px-5 py-3">Reason</th>
+                      <th className="px-5 py-3">Date</th>
+                    </tr>
+                  </thead>
+
+                  <tbody className="divide-y divide-slate-100">
+                    {history.map((item) => (
+                      <tr key={item.id}>
+                        <td className="px-5 py-4">
+                          <span
+                            className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                              item.type === "REPLENISHMENT"
+                                ? "bg-green-100 text-green-700"
+                                : "bg-blue-100 text-blue-700"
+                            }`}
+                          >
+                            {item.type === "REPLENISHMENT"
+                              ? "Replenishment"
+                              : "Adjustment"}
+                          </span>
+                        </td>
+                        <td className="px-5 py-4 font-medium text-slate-900">
+                          {item.variant?.product?.name ?? "Product"}
+                          <p className="mt-1 text-xs text-slate-400">
+                            {item.variant?.name ?? item.variantId}
+                          </p>
+                        </td>
+
+                        <td
+                          className={`px-5 py-4 font-semibold ${
+                            item.change > 0 ? "text-green-600" : "text-red-600"
                           }`}
                         >
-                          {status}
-                        </span>
-                      </td>
+                          {item.change > 0 ? "+" : ""}
+                          {item.change}
+                        </td>
 
-                      <td className="px-5 py-4">
-                        <div className="flex min-w-36 flex-wrap gap-2">
-                          <button
-                            onClick={() =>
-                              openAction({ product, variant }, "adjust")
-                            }
-                            className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-700"
-                          >
-                            Adjust
-                          </button>
-                          <button
-                            onClick={() =>
-                              openAction({ product, variant }, "replenish")
-                            }
-                            className="rounded-lg bg-green-600 px-3 py-2 text-xs font-medium text-white hover:bg-green-700"
-                          >
-                            Replenish
-                          </button>
+                        <td className="px-5 py-4">{item.quantityBefore}</td>
+                        <td className="px-5 py-4">{item.quantityAfter}</td>
+                        <td className="px-5 py-4">{item.reason}</td>
 
-                          <button
-                            onClick={() =>
-                              openAction({ product, variant }, "reserve")
-                            }
-                            disabled={available === 0}
-                            className="rounded-lg bg-amber-600 px-3 py-2 text-xs font-medium text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            Reserve
-                          </button>
+                        <td className="whitespace-nowrap px-5 py-4 text-slate-500">
+                          {new Date(item.createdAt).toLocaleString()}
+                        </td>
+                      </tr>
+                    ))}
 
-                          <button
-                            onClick={() =>
-                              openAction({ product, variant }, "release")
-                            }
-                            disabled={variant.reservedStockQuantity === 0}
-                            className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            Release
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-
-                {!loading && rows.length === 0 && (
-                  <tr>
-                    <td
-                      colSpan={8}
-                      className="px-5 py-10 text-center text-slate-500"
-                    >
-                      No inventory variants found.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section className="rounded-xl border border-slate-200 bg-white">
-          <div className="border-b border-slate-200 p-5">
-            <h2 className="text-lg font-semibold text-slate-900">
-              Inventory transaction history
-            </h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Latest 50 physical stock adjustments and replenishments.
-              Reservation operations are not included in this history.
-            </p>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-                <tr>
-                  <th className="px-5 py-3">Type</th>
-                  <th className="px-5 py-3">Product / Variant</th>
-                  <th className="px-5 py-3">Change</th>
-                  <th className="px-5 py-3">Before</th>
-                  <th className="px-5 py-3">After</th>
-                  <th className="px-5 py-3">Reason</th>
-                  <th className="px-5 py-3">Date</th>
-                </tr>
-              </thead>
-
-              <tbody className="divide-y divide-slate-100">
-                {history.map((item) => (
-                  <tr key={item.id}>
-                    <td className="px-5 py-4">
-                      <span
-                        className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-                          item.type === "REPLENISHMENT"
-                            ? "bg-green-100 text-green-700"
-                            : "bg-blue-100 text-blue-700"
-                        }`}
-                      >
-                        {item.type === "REPLENISHMENT"
-                          ? "Replenishment"
-                          : "Adjustment"}
-                      </span>
-                    </td>
-                    <td className="px-5 py-4 font-medium text-slate-900">
-                      {item.variant?.product?.name ?? "Product"}
-                      <p className="mt-1 text-xs text-slate-400">
-                        {item.variant?.name ?? item.variantId}
-                      </p>
-                    </td>
-
-                    <td
-                      className={`px-5 py-4 font-semibold ${
-                        item.change > 0 ? "text-green-600" : "text-red-600"
-                      }`}
-                    >
-                      {item.change > 0 ? "+" : ""}
-                      {item.change}
-                    </td>
-
-                    <td className="px-5 py-4">{item.quantityBefore}</td>
-                    <td className="px-5 py-4">{item.quantityAfter}</td>
-                    <td className="px-5 py-4">{item.reason}</td>
-
-                    <td className="whitespace-nowrap px-5 py-4 text-slate-500">
-                      {new Date(item.createdAt).toLocaleString()}
-                    </td>
-                  </tr>
-                ))}
-
-                {!loading && history.length === 0 && (
-                  <tr>
-                    <td
-                      colSpan={7}
-                      className="px-5 py-10 text-center text-slate-500"
-                    >
-                      No inventory transactions recorded yet.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
+                    {!loading && history.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan={7}
+                          className="px-5 py-10 text-center text-slate-500"
+                        >
+                          No inventory transactions recorded yet.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </main>
+        </div>
       </div>
 
       {selected && (
@@ -613,26 +756,23 @@ export default function InventoryPage() {
             )}
 
             <div className="flex justify-end gap-3">
-              <button
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
                 onClick={() => setSelected(null)}
-                className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
                 disabled={saving}
               >
                 Cancel
-              </button>
+              </Button>
 
-              <button
-                type="submit"
-                disabled={saving}
-                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-              >
+              <Button type="submit" size="sm" disabled={saving}>
                 {saving ? "Saving..." : "Confirm"}
-              </button>
+              </Button>
             </div>
           </form>
         </div>
       )}
-    </main>
+    </div>
   );
 }
