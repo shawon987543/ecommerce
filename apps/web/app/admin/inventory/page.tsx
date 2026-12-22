@@ -120,6 +120,12 @@ export default function InventoryPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [thresholdTarget, setThresholdTarget] = useState<InventoryRow | null>(
+    null,
+  );
+  const [thresholdValue, setThresholdValue] = useState("");
+  const [thresholdSaving, setThresholdSaving] = useState(false);
+  const [thresholdError, setThresholdError] = useState("");
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -284,6 +290,58 @@ export default function InventoryPage() {
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  function openThresholdEditor(row: InventoryRow) {
+    setThresholdTarget(row);
+    setThresholdValue(String(row.variant.lowStockThreshold));
+    setThresholdError("");
+  }
+
+  async function submitThreshold(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!thresholdTarget) return;
+
+    const threshold = Number(thresholdValue);
+
+    if (
+      thresholdValue.trim() === "" ||
+      !Number.isInteger(threshold) ||
+      threshold < 0 ||
+      threshold > 2147483647
+    ) {
+      setThresholdError("Enter a whole number between 0 and 2147483647.");
+      return;
+    }
+
+    setThresholdSaving(true);
+    setThresholdError("");
+
+    try {
+      const response = await apiFetch(
+        `/products/variants/${thresholdTarget.variant.id}/low-stock-threshold`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ threshold }),
+        },
+      );
+
+      if (!response.ok) throw new Error(await readError(response));
+
+      setThresholdTarget(null);
+      setSuccess("Low-stock threshold updated successfully.");
+      await loadData();
+    } catch (err) {
+      setThresholdError(
+        err instanceof Error
+          ? err.message
+          : "Unable to update low-stock threshold.",
+      );
+    } finally {
+      setThresholdSaving(false);
     }
   }
 
@@ -509,6 +567,16 @@ export default function InventoryPage() {
 
                           <td className="px-5 py-4">
                             <div className="flex min-w-36 flex-wrap gap-2">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  openThresholdEditor({ product, variant })
+                                }
+                              >
+                                Threshold
+                              </Button>
                               <Button
                                 type="button"
                                 size="sm"
@@ -768,6 +836,80 @@ export default function InventoryPage() {
 
               <Button type="submit" size="sm" disabled={saving}>
                 {saving ? "Saving..." : "Confirm"}
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {thresholdTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+          <form
+            onSubmit={submitThreshold}
+            className="w-full max-w-md space-y-5 rounded-xl bg-white p-6 shadow-xl"
+          >
+            <div>
+              <h2 className="text-xl font-bold text-slate-900">
+                Configure low-stock threshold
+              </h2>
+              <p className="mt-1 text-sm text-slate-500">
+                {thresholdTarget.product.name} — {thresholdTarget.variant.name}
+              </p>
+            </div>
+
+            <div className="rounded-lg bg-slate-50 p-3 text-sm">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Current threshold</span>
+                <span className="font-semibold text-slate-900">
+                  {thresholdTarget.variant.lowStockThreshold}
+                </span>
+              </div>
+              <div className="mt-2 flex justify-between">
+                <span className="text-slate-500">Available stock</span>
+                <span className="font-semibold text-blue-700">
+                  {thresholdTarget.variant.stockQuantity -
+                    thresholdTarget.variant.reservedStockQuantity}
+                </span>
+              </div>
+            </div>
+
+            <label className="block text-sm font-medium text-slate-700">
+              New low-stock threshold
+              <input
+                type="number"
+                min={0}
+                max={2147483647}
+                step={1}
+                required
+                value={thresholdValue}
+                onChange={(event) => setThresholdValue(event.target.value)}
+                className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-3"
+                placeholder="Enter threshold"
+              />
+              <span className="mt-1 block text-xs text-slate-500">
+                A warning appears when available stock reaches this value or
+                below. Set to 0 to disable the low-stock warning.
+              </span>
+            </label>
+
+            {thresholdError && (
+              <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                {thresholdError}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setThresholdTarget(null)}
+                disabled={thresholdSaving}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" disabled={thresholdSaving}>
+                {thresholdSaving ? "Saving..." : "Save threshold"}
               </Button>
             </div>
           </form>

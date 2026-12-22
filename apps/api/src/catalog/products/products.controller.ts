@@ -32,6 +32,7 @@ import { AdminProductQueryDto } from '../dto/admin-product-query.dto.js';
 import { AdjustStockDto } from '../dto/adjust-stock.dto.js';
 import { ReserveStockDto } from '../dto/reserve-stock.dto.js';
 import { ReplenishStockDto } from '../dto/replenish-stock.dto.js';
+import { UpdateLowStockThresholdDto } from '../dto/update-low-stock-threshold.dto.js';
 import type { AuthenticatedRequest } from '../../auth/guards/jwt-auth.guard.js';
 
 @ApiTags('Products')
@@ -143,6 +144,23 @@ export class ProductsController {
       request.user.id,
     );
   }
+
+  @Patch('variants/:variantId/low-stock-threshold')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Update variant low-stock threshold (Admin)' })
+  @ApiResponse({ status: 200, description: 'Low-stock threshold updated.' })
+  updateLowStockThreshold(
+    @Param('variantId', ParseUUIDPipe) variantId: string,
+    @Body() dto: UpdateLowStockThresholdDto,
+  ) {
+    return this.productsService.updateLowStockThreshold(
+      variantId,
+      dto.threshold,
+    );
+  }
+
   @Post('variants/:variantId/reservations/release')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)

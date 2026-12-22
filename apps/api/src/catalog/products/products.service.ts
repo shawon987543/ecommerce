@@ -1300,6 +1300,36 @@ export class ProductsService {
     });
   }
 
+  async updateLowStockThreshold(
+    variantId: string,
+    threshold: number,
+  ): Promise<ProductVariant> {
+    if (
+      !Number.isInteger(threshold) ||
+      threshold < 0 ||
+      threshold > 2147483647
+    ) {
+      throw new BadRequestException(
+        'Low-stock threshold must be an integer between 0 and 2147483647.',
+      );
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const repository = manager.getRepository(ProductVariant);
+      const variant = await repository.findOne({
+        where: { id: variantId },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!variant) {
+        throw new NotFoundException('Product variant not found.');
+      }
+
+      variant.lowStockThreshold = threshold;
+      return repository.save(variant);
+    });
+  }
+
   async reserveStock(
     variantId: string,
     quantity: number,
