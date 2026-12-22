@@ -27,6 +27,7 @@ type InventoryTransaction = {
   quantityAfter: number;
   change: number;
   reason: string;
+  type: "ADJUSTMENT" | "REPLENISHMENT";
   adjustedBy: string;
   createdAt: string;
   variant?: {
@@ -43,7 +44,7 @@ type InventoryRow = {
   variant: Variant;
 };
 
-type ActionMode = "adjust" | "reserve" | "release";
+type ActionMode = "adjust" | "reserve" | "release" | "replenish";
 
 async function readError(response: Response) {
   try {
@@ -167,8 +168,11 @@ export default function InventoryPage() {
       return;
     }
 
-    if (actionMode === "adjust" && reason.trim().length < 3) {
-      setError("Adjustment reason must contain at least 3 characters.");
+    if (
+      (actionMode === "adjust" || actionMode === "replenish") &&
+      reason.trim().length < 3
+    ) {
+      setError("Reason must contain at least 3 characters.");
       return;
     }
 
@@ -188,6 +192,9 @@ export default function InventoryPage() {
       if (actionMode === "adjust") {
         endpoint = `/products/variants/${selected.variant.id}/stock-adjustments`;
         body = { change: quantity, reason: reason.trim() };
+      } else if (actionMode === "replenish") {
+        endpoint = `/products/variants/${selected.variant.id}/stock-replenishments`;
+        body = { quantity, reason: reason.trim() };
       } else if (actionMode === "reserve") {
         endpoint = `/products/variants/${selected.variant.id}/reservations`;
         body = { quantity };
@@ -210,6 +217,7 @@ export default function InventoryPage() {
         adjust: "Physical stock adjustment saved successfully.",
         reserve: "Stock reserved successfully.",
         release: "Reserved stock released successfully.",
+        replenish: "Stock replenished successfully.",
       };
 
       setSuccess(messages[actionMode]);
@@ -230,6 +238,7 @@ export default function InventoryPage() {
     adjust: "Adjust physical stock",
     reserve: "Reserve stock",
     release: "Release reserved stock",
+    replenish: "Replenish stock",
   };
 
   return (
@@ -375,6 +384,14 @@ export default function InventoryPage() {
                           >
                             Adjust
                           </button>
+                          <button
+                            onClick={() =>
+                              openAction({ product, variant }, "replenish")
+                            }
+                            className="rounded-lg bg-green-600 px-3 py-2 text-xs font-medium text-white hover:bg-green-700"
+                          >
+                            Replenish
+                          </button>
 
                           <button
                             onClick={() =>
@@ -419,11 +436,11 @@ export default function InventoryPage() {
         <section className="rounded-xl border border-slate-200 bg-white">
           <div className="border-b border-slate-200 p-5">
             <h2 className="text-lg font-semibold text-slate-900">
-              Physical stock adjustment history
+              Inventory transaction history
             </h2>
             <p className="mt-1 text-sm text-slate-500">
-              Latest 50 physical stock adjustments. Reservation operations are
-              not included in this history.
+              Latest 50 physical stock adjustments and replenishments.
+              Reservation operations are not included in this history.
             </p>
           </div>
 
@@ -431,6 +448,7 @@ export default function InventoryPage() {
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                 <tr>
+                  <th className="px-5 py-3">Type</th>
                   <th className="px-5 py-3">Product / Variant</th>
                   <th className="px-5 py-3">Change</th>
                   <th className="px-5 py-3">Before</th>
@@ -443,6 +461,19 @@ export default function InventoryPage() {
               <tbody className="divide-y divide-slate-100">
                 {history.map((item) => (
                   <tr key={item.id}>
+                    <td className="px-5 py-4">
+                      <span
+                        className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                          item.type === "REPLENISHMENT"
+                            ? "bg-green-100 text-green-700"
+                            : "bg-blue-100 text-blue-700"
+                        }`}
+                      >
+                        {item.type === "REPLENISHMENT"
+                          ? "Replenishment"
+                          : "Adjustment"}
+                      </span>
+                    </td>
                     <td className="px-5 py-4 font-medium text-slate-900">
                       {item.variant?.product?.name ?? "Product"}
                       <p className="mt-1 text-xs text-slate-400">
@@ -472,10 +503,10 @@ export default function InventoryPage() {
                 {!loading && history.length === 0 && (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={7}
                       className="px-5 py-10 text-center text-slate-500"
                     >
-                      No stock adjustments recorded yet.
+                      No inventory transactions recorded yet.
                     </td>
                   </tr>
                 )}
@@ -526,7 +557,11 @@ export default function InventoryPage() {
             </div>
 
             <label className="block text-sm font-medium text-slate-700">
-              {actionMode === "adjust" ? "Physical stock change" : "Quantity"}
+              {actionMode === "adjust"
+                ? "Physical stock change"
+                : actionMode === "replenish"
+                  ? "Replenishment quantity"
+                  : "Quantity"}
               <input
                 type="number"
                 step="1"
@@ -537,7 +572,9 @@ export default function InventoryPage() {
                 placeholder={
                   actionMode === "adjust"
                     ? "Example: 10 or -3"
-                    : "Enter quantity"
+                    : actionMode === "replenish"
+                      ? "Enter received quantity"
+                      : "Enter quantity"
                 }
                 className="mt-2 h-11 w-full rounded-lg border border-slate-300 px-3"
               />
@@ -545,22 +582,30 @@ export default function InventoryPage() {
               <span className="mt-1 block text-xs text-slate-500">
                 {actionMode === "adjust"
                   ? "Positive increases physical stock; negative decreases it."
-                  : actionMode === "reserve"
-                    ? "Moves units from available stock to reserved stock."
-                    : "Moves units from reserved stock back to available stock."}
+                  : actionMode === "replenish"
+                    ? "Adds received units to physical stock. Reserved stock remains unchanged."
+                    : actionMode === "reserve"
+                      ? "Moves units from available stock to reserved stock."
+                      : "Moves units from reserved stock back to available stock."}
               </span>
             </label>
 
-            {actionMode === "adjust" && (
+            {(actionMode === "adjust" || actionMode === "replenish") && (
               <label className="block text-sm font-medium text-slate-700">
-                Adjustment reason
+                {actionMode === "replenish"
+                  ? "Replenishment reason"
+                  : "Adjustment reason"}
                 <textarea
                   required
                   minLength={3}
                   maxLength={250}
                   value={reason}
                   onChange={(event) => setReason(event.target.value)}
-                  placeholder="e.g. Received new shipment"
+                  placeholder={
+                    actionMode === "replenish"
+                      ? "e.g. Received supplier shipment"
+                      : "e.g. Stock correction after physical count"
+                  }
                   rows={3}
                   className="mt-2 w-full rounded-lg border border-slate-300 p-3"
                 />

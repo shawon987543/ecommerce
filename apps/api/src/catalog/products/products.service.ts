@@ -1240,6 +1240,66 @@ export class ProductsService {
     });
   }
 
+  async replenishStock(
+    variantId: string,
+    quantity: number,
+    reason: string,
+    adminId: string,
+  ): Promise<ProductVariant> {
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      throw new BadRequestException(
+        'Replenishment quantity must be a positive integer.',
+      );
+    }
+
+    const normalizedReason = reason.trim();
+    if (normalizedReason.length < 3 || normalizedReason.length > 250) {
+      throw new BadRequestException(
+        'Replenishment reason must be between 3 and 250 characters.',
+      );
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const variantRepository = manager.getRepository(ProductVariant);
+      const transactionRepository = manager.getRepository(InventoryTransaction);
+
+      const variant = await variantRepository.findOne({
+        where: { id: variantId },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!variant) {
+        throw new NotFoundException('Product variant not found.');
+      }
+
+      const quantityBefore = variant.stockQuantity;
+      const quantityAfter = quantityBefore + quantity;
+
+      if (quantityAfter > 2147483647) {
+        throw new BadRequestException(
+          'Replenishment would exceed the maximum supported stock quantity.',
+        );
+      }
+
+      variant.stockQuantity = quantityAfter;
+      await variantRepository.save(variant);
+
+      await transactionRepository.save(
+        transactionRepository.create({
+          variantId,
+          quantityBefore,
+          quantityAfter,
+          change: quantity,
+          reason: normalizedReason,
+          adjustedBy: adminId,
+          type: 'REPLENISHMENT',
+        }),
+      );
+
+      return variant;
+    });
+  }
+
   async reserveStock(
     variantId: string,
     quantity: number,

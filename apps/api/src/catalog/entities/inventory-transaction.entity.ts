@@ -37,6 +37,13 @@ export class InventoryTransaction {
   @Column({ type: 'uuid' })
   adjustedBy: string;
 
+  @Column({
+    type: 'varchar',
+    length: 20,
+    default: 'ADJUSTMENT',
+  })
+  type: 'ADJUSTMENT' | 'REPLENISHMENT';
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 }
