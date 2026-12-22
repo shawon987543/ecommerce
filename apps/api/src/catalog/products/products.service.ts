@@ -733,6 +733,8 @@ export class ProductsService {
         discountPrice,
         isDefault: variant.isDefault,
         isActive: variant.isActive ?? true,
+        stockQuantity: variant.stockQuantity,
+        lowStockThreshold: variant.lowStockThreshold,
         combinationHash,
         selections: normalizedSelections,
       };
@@ -770,6 +772,19 @@ export class ProductsService {
 
         assignedIds.add(variant.id);
       }
+    }
+
+    // Preserve existing inventory when stock fields are omitted.
+    for (const variant of normalizedVariants) {
+      const existingVariant = variant.id
+        ? existingById.get(variant.id)
+        : undefined;
+
+      variant.stockQuantity =
+        variant.stockQuantity ?? existingVariant?.stockQuantity ?? 0;
+
+      variant.lowStockThreshold =
+        variant.lowStockThreshold ?? existingVariant?.lowStockThreshold ?? 5;
     }
 
     await this.ensureVariantSkusAreAvailable(

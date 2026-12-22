@@ -53,11 +53,13 @@ export default function ProductDetailClient({
   );
 
   const selectedVariant = useMemo(() => {
-    return product.variants.find((variant) =>
-      variant.optionSelections.every(
-        (selection) =>
-          selectedValues[selection.optionId] === selection.optionValueId,
-      ),
+    return product.variants.find(
+      (variant) =>
+        variant.isActive &&
+        variant.optionSelections.every(
+          (selection) =>
+            selectedValues[selection.optionId] === selection.optionValueId,
+        ),
     );
   }, [product.variants, selectedValues]);
 
@@ -144,6 +146,22 @@ export default function ProductDetailClient({
           SKU: {selectedVariant?.sku ?? product.sku}
         </p>
 
+        {selectedVariant &&
+          (selectedVariant.stockQuantity === 0 ? (
+            <p className="mt-2 text-sm font-semibold text-red-600">
+              Out of stock
+            </p>
+          ) : selectedVariant.stockQuantity <=
+            selectedVariant.lowStockThreshold ? (
+            <p className="mt-2 text-sm font-semibold text-amber-600">
+              Low stock — only {selectedVariant.stockQuantity} left
+            </p>
+          ) : (
+            <p className="mt-2 text-sm font-semibold text-green-600">
+              In stock
+            </p>
+          ))}
+
         {selectedVariant ? (
           <div className="mt-6">
             <div className="flex flex-wrap items-center gap-3">
@@ -214,12 +232,14 @@ export default function ProductDetailClient({
                       [option.id]: value.id,
                     };
 
-                    const isAvailable = product.variants.some((variant) =>
-                      variant.optionSelections.every(
-                        (selection) =>
-                          candidateSelections[selection.optionId] ===
-                          selection.optionValueId,
-                      ),
+                    const isAvailable = product.variants.some(
+                      (variant) =>
+                        variant.isActive &&
+                        variant.optionSelections.every(
+                          (selection) =>
+                            candidateSelections[selection.optionId] ===
+                            selection.optionValueId,
+                        ),
                     );
 
                     return (

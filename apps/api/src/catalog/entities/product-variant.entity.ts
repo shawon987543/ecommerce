@@ -28,6 +28,11 @@ import { ProductVariantOption } from './product-variant-option.entity.js';
   'CHK_productVariant_discountPrice_valid',
   '"discountPrice" IS NULL OR ("discountPrice" > 0 AND "discountPrice" < "regularPrice")',
 )
+@Check('CHK_productVariant_stockQuantity_non_negative', '"stockQuantity" >= 0')
+@Check(
+  'CHK_productVariant_lowStockThreshold_non_negative',
+  '"lowStockThreshold" >= 0',
+)
 export class ProductVariant {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -67,6 +72,12 @@ export class ProductVariant {
 
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
+
+  @Column({ type: 'integer', default: 0 })
+  stockQuantity: number;
+
+  @Column({ type: 'integer', default: 5 })
+  lowStockThreshold: number;
 
   @OneToMany(() => ProductVariantOption, (selection) => selection.variant)
   optionSelections: Relation<ProductVariantOption[]>;

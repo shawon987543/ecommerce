@@ -47,6 +47,8 @@ type VariantDraft = {
   regularPrice: string;
   discountPrice: string;
   isActive: boolean;
+  stockQuantity: string;
+  lowStockThreshold: string;
   selections: Record<string, string>;
 };
 
@@ -76,6 +78,8 @@ type CreateProductPayload = {
     discountPrice?: string;
     isDefault: boolean;
     isActive: boolean;
+    stockQuantity: number;
+    lowStockThreshold: number;
     optionSelections: {
       optionSlug: string;
       value: string;
@@ -123,6 +127,8 @@ type AdminProduct = {
     discountPrice: string | null;
     isDefault: boolean;
     isActive: boolean;
+    stockQuantity: number;
+    lowStockThreshold: number;
     optionSelections: {
       option: {
         slug: string;
@@ -175,6 +181,8 @@ const initialVariant = (): VariantDraft => ({
   regularPrice: "",
   discountPrice: "",
   isActive: true,
+  stockQuantity: "0",
+  lowStockThreshold: "5",
   selections: {},
 });
 
@@ -363,6 +371,8 @@ export default function EditProductPage() {
             ? String(variant.discountPrice)
             : "",
           isActive: variant.isActive,
+          stockQuantity: String(variant.stockQuantity ?? 0),
+          lowStockThreshold: String(variant.lowStockThreshold ?? 5),
           selections: Object.fromEntries(
             variant.optionSelections.map((selection) => [
               selection.option.slug,
@@ -454,7 +464,13 @@ export default function EditProductPage() {
 
   function updateVariant(
     id: string,
-    field: "name" | "sku" | "regularPrice" | "discountPrice",
+    field:
+      | "name"
+      | "sku"
+      | "regularPrice"
+      | "discountPrice"
+      | "stockQuantity"
+      | "lowStockThreshold",
     value: string,
   ) {
     setVariants((current) =>
@@ -569,6 +585,14 @@ export default function EditProductPage() {
         }
       }
 
+      if (!/^\d+$/.test(variant.stockQuantity)) {
+        return `Enter a valid stock quantity for "${variant.name}".`;
+      }
+
+      if (!/^\d+$/.test(variant.lowStockThreshold)) {
+        return `Enter a valid low stock threshold for "${variant.name}".`;
+      }
+
       for (const option of normalizedOptions) {
         const selectedValue = variant.selections[option.slug];
 
@@ -639,6 +663,8 @@ export default function EditProductPage() {
           : {}),
         isDefault: variant.id === defaultVariantId,
         isActive: variant.isActive,
+        stockQuantity: Number(variant.stockQuantity),
+        lowStockThreshold: Number(variant.lowStockThreshold),
         optionSelections: normalizedOptions.map((option) => {
           const value = variant.selections[option.slug];
 
@@ -1047,6 +1073,44 @@ export default function EditProductPage() {
                               event.target.value,
                             )
                           }
+                        />
+                      </label>
+
+                      <label className={labelClass}>
+                        Stock quantity *
+                        <input
+                          className={inputClass}
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={variant.stockQuantity}
+                          onChange={(event) =>
+                            updateVariant(
+                              variant.id,
+                              "stockQuantity",
+                              event.target.value,
+                            )
+                          }
+                          required
+                        />
+                      </label>
+
+                      <label className={labelClass}>
+                        Low stock threshold *
+                        <input
+                          className={inputClass}
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={variant.lowStockThreshold}
+                          onChange={(event) =>
+                            updateVariant(
+                              variant.id,
+                              "lowStockThreshold",
+                              event.target.value,
+                            )
+                          }
+                          required
                         />
                       </label>
                     </div>
