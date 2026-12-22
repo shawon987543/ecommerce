@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+﻿import { createHash } from 'node:crypto';
 
 import {
   BadRequestException,
@@ -27,6 +27,7 @@ import { ProductOption } from '../entities/product-option.entity.js';
 import { ProductOptionValue } from '../entities/product-option-value.entity.js';
 import { ProductSpecification } from '../entities/product-specification.entity.js';
 import { ProductVariant } from '../entities/product-variant.entity.js';
+import { InventoryTransaction } from '../entities/inventory-transaction.entity.js';
 import { ProductVariantOption } from '../entities/product-variant-option.entity.js';
 
 @Injectable()
@@ -1172,6 +1173,90 @@ export class ProductsService {
       .getMany();
   }
 
+  async adjustStock(
+    variantId: string,
+    change: number,
+    reason: string,
+    adminId: string,
+  ): Promise<ProductVariant> {
+    if (!Number.isInteger(change) || change === 0) {
+      throw new BadRequestException('Stock change must be a non-zero integer.');
+    }
+
+    const normalizedReason = reason.trim();
+    if (normalizedReason.length < 3 || normalizedReason.length > 250) {
+      throw new BadRequestException(
+        'Stock adjustment reason must be between 3 and 250 characters.',
+      );
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const variantRepository = manager.getRepository(ProductVariant);
+      const transactionRepository = manager.getRepository(InventoryTransaction);
+      const variant = await variantRepository.findOne({
+        where: { id: variantId },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!variant) {
+        throw new NotFoundException('Product variant not found.');
+      }
+
+      const quantityBefore = variant.stockQuantity;
+      const quantityAfter = quantityBefore + change;
+      if (quantityAfter < 0) {
+        throw new BadRequestException('Stock cannot be negative.');
+      }
+
+      variant.stockQuantity = quantityAfter;
+      await variantRepository.save(variant);
+      await transactionRepository.save(
+        transactionRepository.create({
+          variantId,
+          quantityBefore,
+          quantityAfter,
+          change,
+          reason: normalizedReason,
+          adjustedBy: adminId,
+        }),
+      );
+
+      return variant;
+    });
+  }
+
+  async findInventoryTransactions(
+    variantId?: string,
+    limit?: string,
+  ): Promise<InventoryTransaction[]> {
+    const parsedLimit = limit === undefined ? 50 : Number(limit);
+
+    if (
+      !Number.isInteger(parsedLimit) ||
+      parsedLimit < 1 ||
+      parsedLimit > 100
+    ) {
+      throw new BadRequestException(
+        'Limit must be an integer between 1 and 100.',
+      );
+    }
+
+    const query = this.dataSource
+      .getRepository(InventoryTransaction)
+      .createQueryBuilder('transaction')
+      .leftJoinAndSelect('transaction.variant', 'variant')
+      .leftJoinAndSelect('variant.product', 'product')
+      .orderBy('transaction.createdAt', 'DESC')
+      .take(parsedLimit);
+
+    if (variantId) {
+      query.andWhere('transaction.variantId = :variantId', {
+        variantId,
+      });
+    }
+
+    return query.getMany();
+  }
   async findOne(slug: string): Promise<Product> {
     const product = await this.productRepository
       .createQueryBuilder('product')

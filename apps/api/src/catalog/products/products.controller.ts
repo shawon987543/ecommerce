@@ -1,4 +1,4 @@
-import {
+﻿import {
   Body,
   Controller,
   Delete,
@@ -8,6 +8,7 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -28,6 +29,8 @@ import { UpdateProductDto } from '../dto/update-product.dto.js';
 
 import { ProductsService } from './products.service.js';
 import { AdminProductQueryDto } from '../dto/admin-product-query.dto.js';
+import { AdjustStockDto } from '../dto/adjust-stock.dto.js';
+import type { AuthenticatedRequest } from '../../auth/guards/jwt-auth.guard.js';
 
 @ApiTags('Products')
 @Controller('products')
@@ -70,6 +73,17 @@ export class ProductsController {
     return this.productsService.findOneForAdmin(id);
   }
 
+  @Get('inventory/transactions')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get inventory adjustment history (Admin)' })
+  findInventoryTransactions(
+    @Query('variantId') variantId?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.productsService.findInventoryTransactions(variantId, limit);
+  }
   @Get(':slug/related')
   @ApiOperation({ summary: 'Get related published products by category' })
   @ApiResponse({ status: 200, description: 'Related products.' })
@@ -94,6 +108,24 @@ export class ProductsController {
     @Body() dto: UpdateProductDto,
   ) {
     return this.productsService.update(id, dto);
+  }
+
+  @Post('variants/:variantId/stock-adjustments')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Adjust variant stock (Admin)' })
+  adjustStock(
+    @Param('variantId', ParseUUIDPipe) variantId: string,
+    @Body() dto: AdjustStockDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.productsService.adjustStock(
+      variantId,
+      dto.change,
+      dto.reason,
+      request.user.id,
+    );
   }
 
   @Patch(':id/restore')
