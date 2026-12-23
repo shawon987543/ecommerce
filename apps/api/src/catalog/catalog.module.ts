@@ -23,6 +23,7 @@ import { Brand } from './entities/brand.entity.js';
 import { Category } from './entities/category.entity.js';
 import { ProductImage } from './entities/product-image.entity.js';
 import { InventoryTransaction } from './entities/inventory-transaction.entity.js';
+import { InventoryAlert } from './entities/inventory-alert.entity.js';
 import { ProductOptionValue } from './entities/product-option-value.entity.js';
 import { ProductOption } from './entities/product-option.entity.js';
 import { ProductReview } from './entities/product-review.entity.js';
@@ -39,6 +40,7 @@ import { Product } from './entities/product.entity.js';
       Product,
       ProductImage,
       InventoryTransaction,
+      InventoryAlert,
       ProductVariant,
       ProductOption,
       ProductOptionValue,

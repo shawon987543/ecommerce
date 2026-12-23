@@ -88,6 +88,33 @@ export class ProductsController {
     return this.productsService.findInventoryTransactions(variantId, limit);
   }
 
+  @Get('inventory/alerts/summary')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get inventory alert summary (Admin)' })
+  getInventoryAlertSummary() {
+    return this.productsService.getInventoryAlertSummary();
+  }
+
+  @Get('inventory/alerts')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get active inventory alerts (Admin)' })
+  findInventoryAlerts(@Query('limit') limit?: string) {
+    return this.productsService.findInventoryAlerts(limit);
+  }
+
+  @Patch('inventory/alerts/:id/read')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Mark inventory alert as read (Admin)' })
+  markInventoryAlertAsRead(@Param('id', ParseUUIDPipe) id: string) {
+    return this.productsService.markInventoryAlertAsRead(id);
+  }
+
   @Get(':slug/related')
   @ApiOperation({ summary: 'Get related published products by category' })
   @ApiResponse({ status: 200, description: 'Related products.' })

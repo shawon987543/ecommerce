@@ -19,6 +19,9 @@ import {
   FileText,
   MessageSquare,
   Calendar,
+  Bell,
+  AlertTriangle,
+  CheckCircle2,
 } from "lucide-react";
 import { Button } from "@repo/ui/components/button";
 import { apiFetch } from "@/lib/api";
@@ -57,6 +60,30 @@ type InventoryTransaction = {
       name: string;
     };
   };
+};
+
+type InventoryAlert = {
+  id: string;
+  variantId: string;
+  severity: "LOW_STOCK" | "OUT_OF_STOCK";
+  status: "ACTIVE" | "RESOLVED";
+  availableStock: number;
+  threshold: number;
+  readAt: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  variant: {
+    name: string;
+    sku: string;
+    product: { name: string };
+  };
+};
+
+type InventoryAlertSummary = {
+  total: number;
+  lowStock: number;
+  outOfStock: number;
+  unread: number;
 };
 
 type InventoryRow = {
@@ -120,6 +147,14 @@ export default function InventoryPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [alerts, setAlerts] = useState<InventoryAlert[]>([]);
+  const [alertSummary, setAlertSummary] = useState<InventoryAlertSummary>({
+    total: 0,
+    lowStock: 0,
+    outOfStock: 0,
+    unread: 0,
+  });
+  const [markingAlertId, setMarkingAlertId] = useState<string | null>(null);
   const [thresholdTarget, setThresholdTarget] = useState<InventoryRow | null>(
     null,
   );
@@ -132,9 +167,16 @@ export default function InventoryPage() {
     setError("");
 
     try {
-      const [productsResponse, historyResponse] = await Promise.all([
+      const [
+        productsResponse,
+        historyResponse,
+        alertsResponse,
+        alertSummaryResponse,
+      ] = await Promise.all([
         apiFetch("/products/admin/all?limit=100&page=1"),
         apiFetch("/products/inventory/transactions?limit=50"),
+        apiFetch("/products/inventory/alerts?limit=100"),
+        apiFetch("/products/inventory/alerts/summary"),
       ]);
 
       if (!productsResponse.ok) {
@@ -145,11 +187,19 @@ export default function InventoryPage() {
         throw new Error(await readError(historyResponse));
       }
 
+      if (!alertsResponse.ok) throw new Error(await readError(alertsResponse));
+      if (!alertSummaryResponse.ok)
+        throw new Error(await readError(alertSummaryResponse));
+
       const productPayload = await productsResponse.json();
       const historyPayload = await historyResponse.json();
+      const alertsPayload = await alertsResponse.json();
+      const alertSummaryPayload = await alertSummaryResponse.json();
 
       setProducts(productPayload.data ?? []);
       setHistory(Array.isArray(historyPayload) ? historyPayload : []);
+      setAlerts(Array.isArray(alertsPayload) ? alertsPayload : []);
+      setAlertSummary(alertSummaryPayload);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Unable to load inventory.",
@@ -162,6 +212,35 @@ export default function InventoryPage() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  async function markAlertAsRead(alertId: string) {
+    setMarkingAlertId(alertId);
+    setError("");
+    try {
+      const response = await apiFetch(
+        `/products/inventory/alerts/${alertId}/read`,
+        {
+          method: "PATCH",
+        },
+      );
+      if (!response.ok) throw new Error(await readError(response));
+      setAlerts((current) =>
+        current.map((alert) =>
+          alert.id === alertId
+            ? { ...alert, readAt: new Date().toISOString() }
+            : alert,
+        ),
+      );
+      setAlertSummary((current) => ({
+        ...current,
+        unread: Math.max(0, current.unread - 1),
+      }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update alert.");
+    } finally {
+      setMarkingAlertId(null);
+    }
+  }
 
   const rows = useMemo<InventoryRow[]>(() => {
     const normalized = search.trim().toLowerCase();
@@ -476,6 +555,207 @@ export default function InventoryPage() {
                   </p>
                 </div>
               ))}
+            </section>
+
+            {/* Inventory Alert Summary */}
+            <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                {
+                  label: "Active alerts",
+                  value: alertSummary.total,
+                  icon: Bell,
+                  color: "text-blue-700",
+                  background: "bg-blue-50",
+                },
+                {
+                  label: "Unread alerts",
+                  value: alertSummary.unread,
+                  icon: AlertTriangle,
+                  color: "text-amber-700",
+                  background: "bg-amber-50",
+                },
+                {
+                  label: "Low-stock alerts",
+                  value: alertSummary.lowStock,
+                  icon: Package,
+                  color: "text-orange-700",
+                  background: "bg-orange-50",
+                },
+                {
+                  label: "Out-of-stock alerts",
+                  value: alertSummary.outOfStock,
+                  icon: AlertTriangle,
+                  color: "text-red-700",
+                  background: "bg-red-50",
+                },
+              ].map((item) => {
+                const Icon = item.icon;
+
+                return (
+                  <div
+                    key={item.label}
+                    className="rounded-xl border border-border/80 bg-card p-5 shadow-sm"
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="text-sm text-slate-500">{item.label}</p>
+                      <span
+                        className={`flex size-9 items-center justify-center rounded-lg ${item.background} ${item.color}`}
+                      >
+                        <Icon className="size-4" />
+                      </span>
+                    </div>
+
+                    <p className="mt-3 text-3xl font-bold text-slate-900">
+                      {loading ? "..." : item.value.toLocaleString()}
+                    </p>
+                  </div>
+                );
+              })}
+            </section>
+
+            {/* Active Inventory Alerts */}
+            <section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm">
+              <div className="flex flex-col gap-2 border-b border-slate-200 p-5 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-900">
+                    <Bell className="size-5" />
+                    Inventory Alerts
+                  </h2>
+                  <p className="mt-1 text-sm text-slate-500">
+                    Active stock warnings requiring administrator attention.
+                  </p>
+                </div>
+
+                <span className="w-fit rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
+                  {alertSummary.unread} unread
+                </span>
+              </div>
+
+              <div className="divide-y divide-slate-100">
+                {alerts.map((alert) => {
+                  const outOfStock = alert.severity === "OUT_OF_STOCK";
+
+                  return (
+                    <div
+                      key={alert.id}
+                      className={`flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between ${
+                        !alert.readAt ? "bg-amber-50/40" : "bg-white"
+                      }`}
+                    >
+                      <div className="flex min-w-0 gap-3">
+                        <span
+                          className={`mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-lg ${
+                            outOfStock
+                              ? "bg-red-100 text-red-700"
+                              : "bg-amber-100 text-amber-700"
+                          }`}
+                        >
+                          {outOfStock ? (
+                            <AlertTriangle className="size-5" />
+                          ) : (
+                            <Package className="size-5" />
+                          )}
+                        </span>
+
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="font-semibold text-slate-900">
+                              {alert.variant?.product?.name ??
+                                "Unknown product"}
+                            </h3>
+
+                            <span
+                              className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                                outOfStock
+                                  ? "bg-red-100 text-red-700"
+                                  : "bg-amber-100 text-amber-700"
+                              }`}
+                            >
+                              {outOfStock ? "Out of stock" : "Low stock"}
+                            </span>
+
+                            {!alert.readAt && (
+                              <span className="rounded-full bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-700">
+                                New
+                              </span>
+                            )}
+                          </div>
+
+                          <p className="mt-1 text-sm text-slate-600">
+                            {alert.variant?.name} · SKU: {alert.variant?.sku}
+                          </p>
+
+                          <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-500">
+                            <span>
+                              Available:{" "}
+                              <strong
+                                className={
+                                  outOfStock ? "text-red-700" : "text-amber-700"
+                                }
+                              >
+                                {alert.availableStock}
+                              </strong>
+                            </span>
+
+                            <span>
+                              Threshold:{" "}
+                              <strong className="text-slate-700">
+                                {alert.threshold}
+                              </strong>
+                            </span>
+
+                            <span>
+                              {new Date(alert.createdAt).toLocaleString()}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0">
+                        {alert.readAt ? (
+                          <span className="flex items-center gap-1.5 text-xs font-medium text-green-700">
+                            <CheckCircle2 className="size-4" />
+                            Read
+                          </span>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={markingAlertId === alert.id}
+                            onClick={() => void markAlertAsRead(alert.id)}
+                          >
+                            {markingAlertId === alert.id
+                              ? "Updating..."
+                              : "Mark as read"}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {!loading && alerts.length === 0 && (
+                  <div className="flex flex-col items-center justify-center px-5 py-12 text-center">
+                    <CheckCircle2 className="size-10 text-green-600" />
+
+                    <h3 className="mt-3 font-semibold text-slate-900">
+                      No active inventory alerts
+                    </h3>
+
+                    <p className="mt-1 text-sm text-slate-500">
+                      All active product variants are currently within their
+                      configured stock thresholds.
+                    </p>
+                  </div>
+                )}
+
+                {loading && (
+                  <div className="py-10 text-center text-sm text-slate-500">
+                    Loading inventory alerts...
+                  </div>
+                )}
+              </div>
             </section>
 
             <section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm">

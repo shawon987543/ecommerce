@@ -28,6 +28,7 @@ import { ProductOptionValue } from '../entities/product-option-value.entity.js';
 import { ProductSpecification } from '../entities/product-specification.entity.js';
 import { ProductVariant } from '../entities/product-variant.entity.js';
 import { InventoryTransaction } from '../entities/inventory-transaction.entity.js';
+import { InventoryAlert } from '../entities/inventory-alert.entity.js';
 import { ProductVariantOption } from '../entities/product-variant-option.entity.js';
 
 @Injectable()
@@ -608,6 +609,57 @@ export class ProductsService {
     }
   }
 
+  private async syncInventoryAlert(
+    manager: EntityManager,
+    variant: ProductVariant,
+  ): Promise<void> {
+    const alertRepository = manager.getRepository(InventoryAlert);
+    const availableStock =
+      variant.stockQuantity - variant.reservedStockQuantity;
+    const shouldAlert =
+      variant.isActive &&
+      (availableStock === 0 ||
+        (variant.lowStockThreshold > 0 &&
+          availableStock <= variant.lowStockThreshold));
+
+    const activeAlert = await alertRepository.findOne({
+      where: { variantId: variant.id, status: 'ACTIVE' },
+    });
+
+    if (!shouldAlert) {
+      if (activeAlert) {
+        activeAlert.status = 'RESOLVED';
+        activeAlert.resolvedAt = new Date();
+        await alertRepository.save(activeAlert);
+      }
+      return;
+    }
+
+    const severity = availableStock === 0 ? 'OUT_OF_STOCK' : 'LOW_STOCK';
+    if (activeAlert) {
+      const severityChanged = activeAlert.severity !== severity;
+      activeAlert.severity = severity;
+      activeAlert.availableStock = availableStock;
+      activeAlert.threshold = variant.lowStockThreshold;
+      if (severityChanged) activeAlert.readAt = null;
+      activeAlert.resolvedAt = null;
+      await alertRepository.save(activeAlert);
+      return;
+    }
+
+    await alertRepository.save(
+      alertRepository.create({
+        variantId: variant.id,
+        severity,
+        status: 'ACTIVE',
+        availableStock,
+        threshold: variant.lowStockThreshold,
+        readAt: null,
+        resolvedAt: null,
+      }),
+    );
+  }
+
   private async syncVariants(
     manager: EntityManager,
     productId: string,
@@ -821,13 +873,16 @@ export class ProductsService {
     );
 
     if (omittedVariants.length > 0) {
-      await repository.save(
+      const deactivatedVariants = await repository.save(
         omittedVariants.map((variant) => ({
           ...variant,
           isActive: false,
           isDefault: false,
         })),
       );
+      for (const variant of deactivatedVariants) {
+        await this.syncInventoryAlert(manager, variant);
+      }
     }
 
     if (savedVariants.length > 0) {
@@ -849,6 +904,10 @@ export class ProductsService {
 
     if (mappings.length > 0) {
       await mappingRepository.save(mappings);
+    }
+
+    for (const variant of savedVariants) {
+      await this.syncInventoryAlert(manager, variant);
     }
 
     return savedVariants;
@@ -1225,6 +1284,7 @@ export class ProductsService {
 
       variant.stockQuantity = quantityAfter;
       await variantRepository.save(variant);
+      await this.syncInventoryAlert(manager, variant);
       await transactionRepository.save(
         transactionRepository.create({
           variantId,
@@ -1283,6 +1343,7 @@ export class ProductsService {
 
       variant.stockQuantity = quantityAfter;
       await variantRepository.save(variant);
+      await this.syncInventoryAlert(manager, variant);
 
       await transactionRepository.save(
         transactionRepository.create({
@@ -1326,7 +1387,9 @@ export class ProductsService {
       }
 
       variant.lowStockThreshold = threshold;
-      return repository.save(variant);
+      await repository.save(variant);
+      await this.syncInventoryAlert(manager, variant);
+      return variant;
     });
   }
 
@@ -1357,7 +1420,9 @@ export class ProductsService {
       }
 
       variant.reservedStockQuantity += quantity;
-      return repository.save(variant);
+      await repository.save(variant);
+      await this.syncInventoryAlert(manager, variant);
+      return variant;
     });
   }
 
@@ -1386,7 +1451,9 @@ export class ProductsService {
       }
 
       variant.reservedStockQuantity -= quantity;
-      return repository.save(variant);
+      await repository.save(variant);
+      await this.syncInventoryAlert(manager, variant);
+      return variant;
     });
   }
 
@@ -1422,6 +1489,77 @@ export class ProductsService {
 
     return query.getMany();
   }
+  async findInventoryAlerts(limit?: string): Promise<InventoryAlert[]> {
+    const parsedLimit = limit === undefined ? 50 : Number(limit);
+    if (
+      !Number.isInteger(parsedLimit) ||
+      parsedLimit < 1 ||
+      parsedLimit > 100
+    ) {
+      throw new BadRequestException(
+        'Limit must be an integer between 1 and 100.',
+      );
+    }
+
+    return this.dataSource
+      .getRepository(InventoryAlert)
+      .createQueryBuilder('alert')
+      .leftJoinAndSelect('alert.variant', 'variant')
+      .leftJoinAndSelect('variant.product', 'product')
+      .where('alert.status = :status', { status: 'ACTIVE' })
+      .orderBy('alert.createdAt', 'DESC')
+      .take(parsedLimit)
+      .getMany();
+  }
+
+  async getInventoryAlertSummary(): Promise<{
+    total: number;
+    lowStock: number;
+    outOfStock: number;
+    unread: number;
+  }> {
+    const result = await this.dataSource
+      .getRepository(InventoryAlert)
+      .createQueryBuilder('alert')
+      .select('COUNT(*)', 'total')
+      .addSelect(
+        `COUNT(*) FILTER (WHERE alert.severity = 'LOW_STOCK')`,
+        'lowStock',
+      )
+      .addSelect(
+        `COUNT(*) FILTER (WHERE alert.severity = 'OUT_OF_STOCK')`,
+        'outOfStock',
+      )
+      .addSelect('COUNT(*) FILTER (WHERE alert."readAt" IS NULL)', 'unread')
+      .where('alert.status = :status', { status: 'ACTIVE' })
+      .getRawOne<{
+        total: string;
+        lowStock: string;
+        outOfStock: string;
+        unread: string;
+      }>();
+
+    return {
+      total: Number(result?.total ?? 0),
+      lowStock: Number(result?.lowStock ?? 0),
+      outOfStock: Number(result?.outOfStock ?? 0),
+      unread: Number(result?.unread ?? 0),
+    };
+  }
+
+  async markInventoryAlertAsRead(id: string): Promise<InventoryAlert> {
+    const repository = this.dataSource.getRepository(InventoryAlert);
+    const alert = await repository.findOne({ where: { id } });
+    if (!alert) {
+      throw new NotFoundException('Inventory alert not found.');
+    }
+    if (!alert.readAt) {
+      alert.readAt = new Date();
+      await repository.save(alert);
+    }
+    return alert;
+  }
+
   async findOne(slug: string): Promise<Product> {
     const product = await this.productRepository
       .createQueryBuilder('product')
