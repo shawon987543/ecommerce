@@ -36,7 +36,12 @@ function getStorage(): Storage | null {
   return null;
 }
 
-export function getAuthSessionUser(): { role?: string } | null {
+export const AUTH_SESSION_UPDATED_EVENT = "voltique:auth-session-updated";
+
+export function getAuthSessionUser(): {
+  role?: string;
+  email?: string;
+} | null {
   if (typeof window === "undefined") {
     return null;
   }
@@ -60,7 +65,7 @@ export function getAuthSessionUser(): { role?: string } | null {
       return null;
     }
 
-    return user as { role?: string };
+    return user as { role?: string; email?: string };
   } catch {
     return null;
   }
@@ -125,6 +130,7 @@ export function saveAuthSession(
 
   storage.setItem("accessToken", accessToken);
   storage.setItem("user", JSON.stringify(user));
+  window.dispatchEvent(new Event(AUTH_SESSION_UPDATED_EVENT));
 }
 
 export function clearAuthSession() {
@@ -137,6 +143,7 @@ export function clearAuthSession() {
 
   sessionStorage.removeItem("accessToken");
   sessionStorage.removeItem("user");
+  window.dispatchEvent(new Event(AUTH_SESSION_UPDATED_EVENT));
 }
 
 async function refreshAccessToken(

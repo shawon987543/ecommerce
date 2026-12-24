@@ -1,7 +1,16 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { addToCart } from "@/lib/cart";
+import { useRouter } from "next/navigation";
+import { Heart } from "lucide-react";
+import { addCartItem } from "@/lib/cart";
+import { getAuthSessionUser } from "@/lib/api";
+import {
+  addWishlistItem,
+  getWishlist,
+  isCustomerWishlistSession,
+  removeWishlistItem,
+} from "@/lib/wishlist";
 import { ProductCard } from "@/components/storefront/product-card";
 import type {
   Product,
@@ -31,6 +40,7 @@ export default function ProductDetailClient({
   product,
   relatedProducts,
 }: Props) {
+  const router = useRouter();
   const images = useMemo(
     () => [...product.images].sort((a, b) => a.sortOrder - b.sortOrder),
     [product.images],
@@ -72,13 +82,79 @@ export default function ProductDetailClient({
     }));
   }
 
-  function handleAddToCart() {
+  const [addingToCart, setAddingToCart] = useState(false);
+  const [isWishlisted, setIsWishlisted] = useState(false);
+  const [updatingWishlist, setUpdatingWishlist] = useState(false);
+  const [wishlistError, setWishlistError] = useState("");
+
+  useEffect(() => {
+    if (!isCustomerWishlistSession()) {
+      setIsWishlisted(false);
+      return;
+    }
+
+    let active = true;
+
+    getWishlist()
+      .then((items) => {
+        if (active) {
+          setIsWishlisted(items.some((item) => item.productId === product.id));
+        }
+      })
+      .catch(() => {
+        // Wishlist status can be retried through the button.
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [product.id]);
+
+  async function handleToggleWishlist() {
+    const user = getAuthSessionUser();
+
+    if (!user) {
+      const returnTo = `/products/${encodeURIComponent(product.slug)}`;
+      router.push(`/login?${new URLSearchParams({ returnTo })}`);
+      return;
+    }
+
+    if (user.role !== "CUSTOMER") {
+      setWishlistError("Only customer accounts can use the wishlist.");
+      return;
+    }
+
+    setUpdatingWishlist(true);
+    setWishlistError("");
+
+    try {
+      if (isWishlisted) {
+        await removeWishlistItem(product.id);
+        setIsWishlisted(false);
+      } else {
+        await addWishlistItem(product.id);
+        setIsWishlisted(true);
+      }
+    } catch (error) {
+      setWishlistError(
+        error instanceof Error ? error.message : "Unable to update your wishlist.",
+      );
+    } finally {
+      setUpdatingWishlist(false);
+    }
+  }
+
+  async function handleAddToCart() {
     if (!selectedVariant) return;
+
+    setCartError("");
+    setCartMessage("");
+    setAddingToCart(true);
 
     try {
       const primaryImage = images.find((image) => image.isPrimary) ?? images[0];
 
-      addToCart({
+      await addCartItem({
         variantId: selectedVariant.id,
         productId: product.id,
         productName: product.name,
@@ -100,6 +176,8 @@ export default function ProductDetailClient({
           ? error.message
           : "Unable to add this product to cart.",
       );
+    } finally {
+      setAddingToCart(false);
     }
   }
   const currentImage = images[selectedImage] ?? images[0];
@@ -325,19 +403,46 @@ export default function ProductDetailClient({
           <button
             type="button"
             disabled={
-              !selectedVariant || selectedVariant.availableStockQuantity <= 0
+              !selectedVariant ||
+              selectedVariant.availableStockQuantity <= 0 ||
+              addingToCart
             }
             onClick={handleAddToCart}
             className="w-full rounded-xl bg-blue-600 px-6 py-4 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {!selectedVariant || selectedVariant.availableStockQuantity <= 0
-              ? "Out of stock"
-              : "Add to Cart"}
+            {addingToCart
+              ? "Adding..."
+              : !selectedVariant || selectedVariant.availableStockQuantity <= 0
+                ? "Out of stock"
+                : "Add to Cart"}
           </button>
 
           <p className="mt-2 text-center text-xs text-slate-500">
-            Your cart is saved in this browser.
+            Your cart is saved in this browser or your account.
           </p>
+
+          {wishlistError && (
+            <p role="alert" className="mt-3 text-sm text-red-600">
+              {wishlistError}
+            </p>
+          )}
+
+          <button
+            type="button"
+            disabled={updatingWishlist}
+            onClick={handleToggleWishlist}
+            aria-pressed={isWishlisted}
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 px-6 py-3.5 text-sm font-semibold text-slate-700 transition hover:border-blue-600 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Heart
+              className={`size-5 ${isWishlisted ? "fill-red-500 text-red-500" : ""}`}
+            />
+            {updatingWishlist
+              ? "Updating..."
+              : isWishlisted
+                ? "Remove from Wishlist"
+                : "Add to Wishlist"}
+          </button>
         </div>
       </section>
 

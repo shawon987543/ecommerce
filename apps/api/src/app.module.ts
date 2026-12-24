@@ -10,6 +10,8 @@ import { MailModule } from './mail/mail.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { ScheduleModule } from '@nestjs/schedule';
+import { CartModule } from './cart/cart.module.js';
+import { WishlistModule } from './wishlist/wishlist.module.js';
 
 @Module({
   imports: [
@@ -33,6 +35,8 @@ import { ScheduleModule } from '@nestjs/schedule';
     UsersModule,
     CatalogModule,
     OrdersModule,
+    CartModule,
+    WishlistModule,
   ],
   controllers: [AppController],
   providers: [AppService],

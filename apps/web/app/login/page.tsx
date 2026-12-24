@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import styles from "./login.module.css";
 import { apiFetch, clearAuthSession, saveAuthSession } from "../../lib/api";
 import { UserRole } from "@packages/shared";
+import { syncGuestCart } from "@/lib/cart";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -60,7 +61,28 @@ export default function LoginPage() {
       saveAuthSession(data.accessToken, data.user, rememberMe);
 
       if (data.user.role === UserRole.CUSTOMER) {
-        router.push("/account");
+        try {
+          const warnings = await syncGuestCart();
+          if (warnings.length > 0) {
+            console.warn("Some guest cart items were skipped:", warnings);
+          }
+        } catch (syncError) {
+          // Login can proceed; the cart can be synchronized on the next load.
+          console.error("Guest cart synchronization failed:", syncError);
+        }
+      }
+
+      if (data.user.role === UserRole.CUSTOMER) {
+        const returnTo = new URLSearchParams(window.location.search).get(
+          "returnTo",
+        );
+        const destination = typeof returnTo === "string" &&
+          returnTo.startsWith("/products/") &&
+          !returnTo.includes("\\") &&
+          /^\/products\/[^/?#]+$/.test(returnTo)
+          ? returnTo
+          : "/";
+        router.push(destination);
       } else if (data.user.role === UserRole.ADMIN) {
         router.push("/admin/brands");
       } else {

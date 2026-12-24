@@ -3,11 +3,14 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   CART_UPDATED_EVENT,
+  dismissCartSyncWarnings,
   getCart,
+  getCartSyncWarnings,
   getCartItemCount,
   getCartSubtotal,
-  removeFromCart,
-  updateCartQuantity,
+  loadCartForCurrentUser,
+  removeCartItem,
+  updateCartItem,
   type CartItem,
 } from "@/lib/cart";
 
@@ -24,25 +27,48 @@ export default function CartPage() {
   const [items, setItems] = useState<CartItem[]>([]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
+  const [warnings, setWarnings] = useState<string[]>([]);
 
   const refreshCart = useCallback(() => {
     setItems(getCart());
+    setWarnings(getCartSyncWarnings());
     setReady(true);
   }, []);
 
   useEffect(() => {
-    refreshCart();
+    let active = true;
+
+    void loadCartForCurrentUser()
+      .then((cartItems) => {
+        if (active) {
+          setItems(cartItems);
+          setWarnings(getCartSyncWarnings());
+          setError("");
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setItems(getCart());
+          setError(
+            err instanceof Error ? err.message : "Unable to load your saved cart.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setReady(true);
+      });
 
     window.addEventListener(CART_UPDATED_EVENT, refreshCart);
 
     return () => {
+      active = false;
       window.removeEventListener(CART_UPDATED_EVENT, refreshCart);
     };
   }, [refreshCart]);
 
-  function handleQuantityChange(variantId: string, quantity: number) {
+  async function handleQuantityChange(variantId: string, quantity: number) {
     try {
-      const updated = updateCartQuantity(variantId, quantity);
+      const updated = await updateCartItem(variantId, quantity);
       setItems(updated);
       setError("");
     } catch (err) {
@@ -52,9 +78,9 @@ export default function CartPage() {
     }
   }
 
-  function handleRemove(variantId: string) {
+  async function handleRemove(variantId: string) {
     try {
-      const updated = removeFromCart(variantId);
+      const updated = await removeCartItem(variantId);
       setItems(updated);
       setError("");
     } catch (err) {
@@ -102,6 +128,25 @@ export default function CartPage() {
             Review your selected products before checkout.
           </p>
         </div>
+
+        {warnings.length > 0 && (
+          <div role="status" className="mb-5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+            <p className="font-semibold">Some cart items could not be merged.</p>
+            <ul className="mt-1 list-disc pl-5">
+              {warnings.map((warning) => <li key={warning}>{warning}</li>)}
+            </ul>
+            <button
+              type="button"
+              className="mt-2 underline"
+              onClick={() => {
+                dismissCartSyncWarnings();
+                setWarnings([]);
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {error && (
           <div
