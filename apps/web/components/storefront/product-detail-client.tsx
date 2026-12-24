@@ -1,5 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
+import Link from "next/link";
+import { addToCart } from "@/lib/cart";
 import { ProductCard } from "@/components/storefront/product-card";
 import type {
   Product,
@@ -70,7 +72,39 @@ export default function ProductDetailClient({
     }));
   }
 
+  function handleAddToCart() {
+    if (!selectedVariant) return;
+
+    try {
+      const primaryImage = images.find((image) => image.isPrimary) ?? images[0];
+
+      addToCart({
+        variantId: selectedVariant.id,
+        productId: product.id,
+        productName: product.name,
+        productSlug: product.slug,
+        variantName: selectedVariant.name,
+        sku: selectedVariant.sku,
+        unitPrice: getVariantPrice(selectedVariant),
+        imageUrl: primaryImage?.secureUrl ?? null,
+        availableStockQuantity: selectedVariant.availableStockQuantity,
+        quantity: 1,
+      });
+
+      setCartError("");
+      setCartMessage(`${product.name} added to cart.`);
+    } catch (error) {
+      setCartMessage("");
+      setCartError(
+        error instanceof Error
+          ? error.message
+          : "Unable to add this product to cart.",
+      );
+    }
+  }
   const currentImage = images[selectedImage] ?? images[0];
+  const [cartMessage, setCartMessage] = useState("");
+  const [cartError, setCartError] = useState("");
 
   const regularPrice = selectedVariant?.regularPrice;
   const discountPrice = selectedVariant?.discountPrice;
@@ -147,14 +181,14 @@ export default function ProductDetailClient({
         </p>
 
         {selectedVariant &&
-          (selectedVariant.stockQuantity === 0 ? (
+          (selectedVariant.availableStockQuantity === 0 ? (
             <p className="mt-2 text-sm font-semibold text-red-600">
               Out of stock
             </p>
-          ) : selectedVariant.stockQuantity <=
+          ) : selectedVariant.availableStockQuantity <=
             selectedVariant.lowStockThreshold ? (
             <p className="mt-2 text-sm font-semibold text-amber-600">
-              Low stock — only {selectedVariant.stockQuantity} left
+              Low stock — only {selectedVariant.availableStockQuantity} left
             </p>
           ) : (
             <p className="mt-2 text-sm font-semibold text-green-600">
@@ -267,17 +301,42 @@ export default function ProductDetailClient({
 
         {/* Cart action */}
         <div className="mt-8 border-t border-slate-200 pt-6">
+          {cartError && (
+            <p role="alert" className="mb-3 text-sm text-red-600">
+              {cartError}
+            </p>
+          )}
+
+          {cartMessage && (
+            <div
+              role="status"
+              className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"
+            >
+              <span>{cartMessage}</span>
+              <Link
+                href="/cart"
+                className="font-semibold underline underline-offset-2"
+              >
+                View cart
+              </Link>
+            </div>
+          )}
+
           <button
             type="button"
-            disabled={!selectedVariant}
+            disabled={
+              !selectedVariant || selectedVariant.availableStockQuantity <= 0
+            }
+            onClick={handleAddToCart}
             className="w-full rounded-xl bg-blue-600 px-6 py-4 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-            title="Cart functionality will be enabled after Cart API integration"
           >
-            Add to Cart — Coming Soon
+            {!selectedVariant || selectedVariant.availableStockQuantity <= 0
+              ? "Out of stock"
+              : "Add to Cart"}
           </button>
 
           <p className="mt-2 text-center text-xs text-slate-500">
-            Cart functionality is not connected yet.
+            Your cart is saved in this browser.
           </p>
         </div>
       </section>
@@ -294,7 +353,7 @@ export default function ProductDetailClient({
               <div
                 key={specification.id}
                 className={`grid grid-cols-1 gap-2 px-5 py-4 sm:grid-cols-3 ${
-                  index % 2 === 0 ? "bg-slate-50" : "bg-white"
+                  index % 2 === 0 ? "bg-slate-50" : "bg-slate-100"
                 }`}
               >
                 <span className="text-sm font-semibold text-slate-700">

@@ -27,7 +27,7 @@ export function ProductCard({ product }: ProductCardProps) {
     : null;
 
   return (
-    <article className="group overflow-hidden rounded-2xl border border-slate-200 bg-white transition hover:-translate-y-1 hover:border-blue-200 hover:shadow-xl">
+    <article className="group overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 transition hover:-translate-y-1 hover:border-blue-200 hover:shadow-xl">
       <Link href={`/products/${product.slug}`} className="block">
         <div className="relative aspect-square overflow-hidden bg-slate-100">
           {image ? (

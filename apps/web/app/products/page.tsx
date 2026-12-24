@@ -1,6 +1,7 @@
 ﻿import Link from "next/link";
 import { ProductCard } from "@/components/storefront/product-card";
 import { SelectField } from "@repo/ui/components/select";
+import { StoreHeader } from "@/components/storefront/store-header";
 import {
   getBrands,
   getCategories,
@@ -89,6 +90,7 @@ export default async function ProductsPage({
 
   return (
     <main className="min-h-screen bg-slate-50">
+      <StoreHeader />
       <section className="bg-[#07152e] text-white">
         <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
           <p className="mb-3 text-sm font-semibold uppercase tracking-[0.25em] text-cyan-400">

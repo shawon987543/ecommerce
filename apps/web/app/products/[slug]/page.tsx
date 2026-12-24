@@ -6,6 +6,7 @@ import {
   type Product,
 } from "@/lib/catalog";
 import ProductDetailClient from "@/components/storefront/product-detail-client";
+import { StoreHeader } from "@/components/storefront/store-header";
 
 type PageProps = {
   params: Promise<{
@@ -37,7 +38,8 @@ export default async function ProductDetailPage({ params }: PageProps) {
   }
 
   return (
-    <main className="min-h-screen bg-white">
+    <main className="min-h-screen bg-slate-50">
+      <StoreHeader />
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         <nav
           aria-label="Breadcrumb"

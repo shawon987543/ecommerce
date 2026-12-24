@@ -31,6 +31,7 @@ import { ProductSpecification } from './entities/product-specification.entity.js
 import { ProductVariantOption } from './entities/product-variant-option.entity.js';
 import { ProductVariant } from './entities/product-variant.entity.js';
 import { Product } from './entities/product.entity.js';
+import { InventoryAlertsService } from './products/inventory-alerts.service.js';
 
 @Module({
   imports: [
@@ -66,7 +67,8 @@ import { Product } from './entities/product.entity.js';
     ProductsService,
     ProductImagesService,
     ProductReviewsService,
+    InventoryAlertsService,
   ],
-  exports: [TypeOrmModule],
+  exports: [TypeOrmModule, InventoryAlertsService],
 })
 export class CatalogModule {}

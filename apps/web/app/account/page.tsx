@@ -353,7 +353,23 @@ export default function AccountPage() {
               Home
             </Link>
 
-            <span className="font-medium">My Account</span>
+            <Link href="/account" className="font-medium hover:text-foreground">
+              My Account
+            </Link>
+
+            <Link
+              href="/account/orders"
+              className="text-muted-foreground hover:text-foreground"
+            >
+              My Orders
+            </Link>
+
+            <Link
+              href="/account/addresses"
+              className="text-muted-foreground hover:text-foreground"
+            >
+              Addresses
+            </Link>
 
             <button
               type="button"

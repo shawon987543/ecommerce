@@ -27,7 +27,7 @@ export type ProductVariant = {
   discountPrice: string | null;
   isDefault: boolean;
   isActive: boolean;
-  stockQuantity: number;
+  availableStockQuantity: number;
   lowStockThreshold: number;
 };
 

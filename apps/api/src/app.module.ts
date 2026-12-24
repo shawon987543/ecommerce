@@ -8,12 +8,15 @@ import { UsersModule } from './users/users.module.js';
 
 import { MailModule } from './mail/mail.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
+import { OrdersModule } from './orders/orders.module.js';
+import { ScheduleModule } from '@nestjs/schedule';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
     }),
+    ScheduleModule.forRoot(),
 
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
@@ -29,6 +32,7 @@ import { CatalogModule } from './catalog/catalog.module.js';
     AuthModule,
     UsersModule,
     CatalogModule,
+    OrdersModule,
   ],
   controllers: [AppController],
   providers: [AppService],

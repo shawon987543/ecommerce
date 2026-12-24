@@ -1,5 +1,4 @@
-﻿import { createHash } from 'node:crypto';
-
+import { createHash } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -30,6 +29,18 @@ import { ProductVariant } from '../entities/product-variant.entity.js';
 import { InventoryTransaction } from '../entities/inventory-transaction.entity.js';
 import { InventoryAlert } from '../entities/inventory-alert.entity.js';
 import { ProductVariantOption } from '../entities/product-variant-option.entity.js';
+import { InventoryAlertsService } from './inventory-alerts.service.js';
+
+type PublicProductVariant = Omit<
+  ProductVariant,
+  'stockQuantity' | 'reservedStockQuantity'
+> & {
+  availableStockQuantity: number;
+};
+
+type PublicProduct = Omit<Product, 'variants'> & {
+  variants: PublicProductVariant[];
+};
 
 @Injectable()
 export class ProductsService {
@@ -48,7 +59,26 @@ export class ProductsService {
 
     @InjectDataSource()
     private readonly dataSource: DataSource,
+
+    private readonly inventoryAlertsService: InventoryAlertsService,
   ) {}
+
+  private toPublicProduct(product: Product): PublicProduct {
+    const variants = (product.variants ?? []).map((variant) => {
+      const { stockQuantity, reservedStockQuantity, ...publicVariant } =
+        variant;
+
+      return {
+        ...publicVariant,
+        availableStockQuantity: Math.max(
+          0,
+          stockQuantity - reservedStockQuantity,
+        ),
+      };
+    });
+
+    return { ...product, variants };
+  }
 
   private generateSlug(value: string): string {
     return value
@@ -609,57 +639,6 @@ export class ProductsService {
     }
   }
 
-  private async syncInventoryAlert(
-    manager: EntityManager,
-    variant: ProductVariant,
-  ): Promise<void> {
-    const alertRepository = manager.getRepository(InventoryAlert);
-    const availableStock =
-      variant.stockQuantity - variant.reservedStockQuantity;
-    const shouldAlert =
-      variant.isActive &&
-      (availableStock === 0 ||
-        (variant.lowStockThreshold > 0 &&
-          availableStock <= variant.lowStockThreshold));
-
-    const activeAlert = await alertRepository.findOne({
-      where: { variantId: variant.id, status: 'ACTIVE' },
-    });
-
-    if (!shouldAlert) {
-      if (activeAlert) {
-        activeAlert.status = 'RESOLVED';
-        activeAlert.resolvedAt = new Date();
-        await alertRepository.save(activeAlert);
-      }
-      return;
-    }
-
-    const severity = availableStock === 0 ? 'OUT_OF_STOCK' : 'LOW_STOCK';
-    if (activeAlert) {
-      const severityChanged = activeAlert.severity !== severity;
-      activeAlert.severity = severity;
-      activeAlert.availableStock = availableStock;
-      activeAlert.threshold = variant.lowStockThreshold;
-      if (severityChanged) activeAlert.readAt = null;
-      activeAlert.resolvedAt = null;
-      await alertRepository.save(activeAlert);
-      return;
-    }
-
-    await alertRepository.save(
-      alertRepository.create({
-        variantId: variant.id,
-        severity,
-        status: 'ACTIVE',
-        availableStock,
-        threshold: variant.lowStockThreshold,
-        readAt: null,
-        resolvedAt: null,
-      }),
-    );
-  }
-
   private async syncVariants(
     manager: EntityManager,
     productId: string,
@@ -881,7 +860,7 @@ export class ProductsService {
         })),
       );
       for (const variant of deactivatedVariants) {
-        await this.syncInventoryAlert(manager, variant);
+        await this.inventoryAlertsService.sync(manager, variant);
       }
     }
 
@@ -907,7 +886,7 @@ export class ProductsService {
     }
 
     for (const variant of savedVariants) {
-      await this.syncInventoryAlert(manager, variant);
+      await this.inventoryAlertsService.sync(manager, variant);
     }
 
     return savedVariants;
@@ -1148,7 +1127,7 @@ export class ProductsService {
   }
 
   async findAll(query: ProductQueryDto): Promise<{
-    data: Product[];
+    data: PublicProduct[];
     meta: {
       page: number;
       limit: number;
@@ -1165,7 +1144,7 @@ export class ProductsService {
       .getManyAndCount();
 
     return {
-      data,
+      data: data.map((product) => this.toPublicProduct(product)),
       meta: {
         page,
         limit,
@@ -1203,7 +1182,7 @@ export class ProductsService {
     };
   }
 
-  async findRelated(slug: string, limit?: string): Promise<Product[]> {
+  async findRelated(slug: string, limit?: string): Promise<PublicProduct[]> {
     const currentProduct = await this.findOne(slug);
 
     const parsedLimit = limit === undefined ? 8 : Number(limit);
@@ -1214,7 +1193,7 @@ export class ProductsService {
       );
     }
 
-    return this.productRepository
+    const relatedProducts = await this.productRepository
       .createQueryBuilder('product')
       .leftJoinAndSelect('product.category', 'category')
       .leftJoinAndSelect('product.brand', 'brand')
@@ -1239,6 +1218,8 @@ export class ProductsService {
       .addOrderBy('product.id', 'ASC')
       .take(parsedLimit)
       .getMany();
+
+    return relatedProducts.map((product) => this.toPublicProduct(product));
   }
 
   async adjustStock(
@@ -1284,7 +1265,7 @@ export class ProductsService {
 
       variant.stockQuantity = quantityAfter;
       await variantRepository.save(variant);
-      await this.syncInventoryAlert(manager, variant);
+      await this.inventoryAlertsService.sync(manager, variant);
       await transactionRepository.save(
         transactionRepository.create({
           variantId,
@@ -1343,7 +1324,7 @@ export class ProductsService {
 
       variant.stockQuantity = quantityAfter;
       await variantRepository.save(variant);
-      await this.syncInventoryAlert(manager, variant);
+      await this.inventoryAlertsService.sync(manager, variant);
 
       await transactionRepository.save(
         transactionRepository.create({
@@ -1388,7 +1369,7 @@ export class ProductsService {
 
       variant.lowStockThreshold = threshold;
       await repository.save(variant);
-      await this.syncInventoryAlert(manager, variant);
+      await this.inventoryAlertsService.sync(manager, variant);
       return variant;
     });
   }
@@ -1421,7 +1402,7 @@ export class ProductsService {
 
       variant.reservedStockQuantity += quantity;
       await repository.save(variant);
-      await this.syncInventoryAlert(manager, variant);
+      await this.inventoryAlertsService.sync(manager, variant);
       return variant;
     });
   }
@@ -1452,7 +1433,7 @@ export class ProductsService {
 
       variant.reservedStockQuantity -= quantity;
       await repository.save(variant);
-      await this.syncInventoryAlert(manager, variant);
+      await this.inventoryAlertsService.sync(manager, variant);
       return variant;
     });
   }
@@ -1560,7 +1541,7 @@ export class ProductsService {
     return alert;
   }
 
-  async findOne(slug: string): Promise<Product> {
+  async findOne(slug: string): Promise<PublicProduct> {
     const product = await this.productRepository
       .createQueryBuilder('product')
       .leftJoinAndSelect('product.category', 'category')
@@ -1613,7 +1594,7 @@ export class ProductsService {
       throw new NotFoundException('Product not found.');
     }
 
-    return product;
+    return this.toPublicProduct(product);
   }
 
   async findOneForAdmin(id: string): Promise<Product> {

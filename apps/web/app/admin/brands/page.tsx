@@ -20,7 +20,8 @@ import {
   Pencil,
   Trash2,
   Tag,
-
+  Zap,
+  MessageSquare,
 } from "lucide-react";
 import { UserRole } from "@packages/shared";
 
@@ -119,8 +120,8 @@ function SidebarLink({
       href={href}
       className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm ${
         active
-          ? "bg-[#171717] font-medium text-white"
-          : "text-[#71717a] hover:bg-[#f0f0f0] hover:text-[#18181b]"
+          ? "bg-[#171717] font-medium text-emerald-400"
+          : "text-[#a1a1aa] hover:bg-[#171717] hover:text-white"
       }`}
     >
       <Icon className="size-4 shrink-0" />
@@ -467,19 +468,25 @@ export default function AdminBrandsPage() {
         )}
 
         <aside
-          className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-[#e5e7eb] bg-[#fafafa] transition-transform lg:static lg:translate-x-0 ${
+          className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-[#202124] bg-[#090a0b] text-white transition-transform lg:static lg:translate-x-0 ${
             sidebarOpen ? "translate-x-0" : "-translate-x-full"
           }`}
         >
-          <div className="flex h-16 items-center border-b px-6">
-            <Link href="/" className="text-2xl font-bold tracking-tight">
-              voltique<span className="text-primary">.</span>
+          <div className="flex h-16 items-center gap-3 border-b border-[#202124] px-5">
+            <div className="flex size-9 items-center justify-center rounded-xl bg-emerald-600 text-white">
+              <Zap className="size-5" />
+            </div>
+            <Link href="/" className="leading-tight">
+              <span className="block text-sm font-semibold">Voltique</span>
+              <span className="mt-0.5 block text-[10px] font-medium uppercase tracking-[0.16em] text-zinc-500">
+                Dashboard
+              </span>
             </Link>
           </div>
 
           <div className="flex-1 space-y-6 overflow-y-auto p-4">
             <div>
-              <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
                 Overview
               </p>
               <div className="space-y-1">
@@ -493,7 +500,7 @@ export default function AdminBrandsPage() {
             </div>
 
             <div>
-              <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
                 Commerce
               </p>
               <div className="space-y-1">
@@ -509,6 +516,9 @@ export default function AdminBrandsPage() {
                 <SidebarLink href="/admin/brands" icon={Tag} active>
                   Brands
                 </SidebarLink>
+                <SidebarLink href="/admin/reviews" icon={MessageSquare}>
+                  Reviews
+                </SidebarLink>
                 <SidebarLink href="/admin/categories" icon={FileText}>
                   Categories
                 </SidebarLink>
@@ -519,7 +529,7 @@ export default function AdminBrandsPage() {
             </div>
 
             <div>
-              <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
                 System
               </p>
               <div className="space-y-1">
@@ -533,15 +543,20 @@ export default function AdminBrandsPage() {
             </div>
           </div>
 
-          <div className="border-t p-4">
-            <p className="text-xs text-muted-foreground">Voltique Admin</p>
-            <p className="mt-1 text-sm font-medium">Administrator panel</p>
+          <div className="flex items-center gap-3 border-t border-[#202124] p-4">
+            <div className="flex size-9 items-center justify-center rounded-full bg-emerald-700 text-xs font-semibold">
+              AD
+            </div>
+            <div>
+              <p className="text-sm font-medium">Administrator</p>
+              <p className="text-xs text-zinc-500">Admin</p>
+            </div>
           </div>
         </aside>
 
         <div className="min-w-0 flex-1">
-          <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b bg-background px-4 sm:px-6">
-            <div className="flex items-center gap-3">
+          <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b bg-[#f8fafb] px-4 sm:px-6">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
               <Button
                 variant="ghost"
                 size="icon"
@@ -550,10 +565,16 @@ export default function AdminBrandsPage() {
               >
                 <Menu className="size-5" />
               </Button>
-              <span className="hidden text-sm text-muted-foreground sm:block">
-                Admin / Commerce / Brands
-              </span>
-              <span className="text-sm font-medium sm:hidden">Brands</span>
+              <div className="relative hidden w-full max-w-xs sm:block">
+                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  aria-label="Search anything"
+                  placeholder="Search anything..."
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  className="h-9 w-full rounded-lg border bg-[#fbfcfd] pl-9 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              </div>
             </div>
 
             <div className="flex items-center gap-3">
@@ -561,8 +582,8 @@ export default function AdminBrandsPage() {
                 <Bell className="size-4" />
               </Button>
               <div className="flex items-center gap-2 border-l pl-3">
-                <div className="flex size-9 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
-                  A
+                <div className="flex size-8 items-center justify-center rounded-full bg-emerald-100 text-xs font-semibold text-emerald-800">
+                  AD
                 </div>
                 <div className="hidden sm:block">
                   <p className="text-sm font-medium">Administrator</p>

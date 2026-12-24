@@ -6,6 +6,7 @@ import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 
 import { UserRole } from "@packages/shared";
 import { Button } from "@repo/ui/components/button";
+import { SelectField } from "@repo/ui/components/select";
 import { ProductImageManager } from "../../../../../components/admin/products/product-image-manager";
 import {
   apiFetch,
@@ -811,53 +812,56 @@ export default function EditProductPage() {
 
                 <label className={labelClass}>
                   Category *
-                  <select
-                    className={inputClass}
+                  <SelectField
+                    aria-label="Category"
                     value={categoryId}
-                    onChange={(event) => setCategoryId(event.target.value)}
+                    onValueChange={setCategoryId}
                     required
-                  >
-                    <option value="">Select category</option>
-                    {categories
-                      .filter((category) => category.isActive)
-                      .map((category) => (
-                        <option key={category.id} value={category.id}>
-                          {category.name}
-                        </option>
-                      ))}
-                  </select>
+                    triggerClassName="h-10"
+                    items={[
+                      { value: null, label: "Select category" },
+                      ...categories
+                        .filter((category) => category.isActive)
+                        .map((category) => ({
+                          value: category.id,
+                          label: category.name,
+                        })),
+                    ]}
+                  />
                 </label>
 
                 <label className={labelClass}>
                   Brand
-                  <select
-                    className={inputClass}
+                  <SelectField
+                    aria-label="Brand"
                     value={brandId}
-                    onChange={(event) => setBrandId(event.target.value)}
-                  >
-                    <option value="">No brand</option>
-                    {brands
-                      .filter((brand) => brand.isActive)
-                      .map((brand) => (
-                        <option key={brand.id} value={brand.id}>
-                          {brand.name}
-                        </option>
-                      ))}
-                  </select>
+                    onValueChange={setBrandId}
+                    triggerClassName="h-10"
+                    placeholder="No brand"
+                    items={[
+                      { value: null, label: "No brand" },
+                      ...brands
+                        .filter((brand) => brand.isActive)
+                        .map((brand) => ({
+                          value: brand.id,
+                          label: brand.name,
+                        })),
+                    ]}
+                  />
                 </label>
 
                 <label className={labelClass}>
                   Status
-                  <select
-                    className={inputClass}
+                  <SelectField
+                    aria-label="Product status"
                     value={status}
-                    onChange={(event) =>
-                      setStatus(event.target.value as ProductStatus)
-                    }
-                  >
-                    <option value="DRAFT">Draft</option>
-                    <option value="PUBLISHED">Published</option>
-                  </select>
+                    onValueChange={(value) => setStatus(value as ProductStatus)}
+                    triggerClassName="h-10"
+                    items={[
+                      { value: "DRAFT", label: "Draft" },
+                      { value: "PUBLISHED", label: "Published" },
+                    ]}
+                  />
                 </label>
               </div>
 
@@ -1120,25 +1124,27 @@ export default function EditProductPage() {
                         {normalizedOptions.map((option) => (
                           <label key={option.id} className={labelClass}>
                             {option.name} *
-                            <select
-                              className={inputClass}
+                            <SelectField
+                              aria-label={`${option.name} value`}
                               value={variant.selections[option.slug] ?? ""}
-                              onChange={(event) =>
+                              onValueChange={(value) =>
                                 updateVariantSelection(
                                   variant.id,
                                   option.slug,
-                                  event.target.value,
+                                  value,
                                 )
                               }
                               required
-                            >
-                              <option value="">Select {option.name}</option>
-                              {option.values.map((value) => (
-                                <option key={value} value={value}>
-                                  {value}
-                                </option>
-                              ))}
-                            </select>
+                              triggerClassName="h-10"
+                              placeholder={`Select ${option.name}`}
+                              items={[
+                                { value: null, label: `Select ${option.name}` },
+                                ...option.values.map((value) => ({
+                                  value,
+                                  label: value,
+                                })),
+                              ]}
+                            />
                           </label>
                         ))}
                       </div>

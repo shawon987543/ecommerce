@@ -14,6 +14,7 @@ import {
 import { Button } from "@repo/ui/components/button";
 import { Input } from "@repo/ui/components/input";
 import { Label } from "@repo/ui/components/label";
+import { SelectField } from "@repo/ui/components/select";
 import { Skeleton } from "@repo/ui/components/skeleton";
 
 import { apiFetch, clearAuthSession } from "../../../lib/api";
@@ -402,21 +403,20 @@ export default function AddressesPage() {
                 <div className="grid gap-5 sm:grid-cols-2">
                   <div className="space-y-2">
                     <Label htmlFor="label">Address type</Label>
-                    <select
+                    <SelectField
                       id="label"
+                      aria-label="Address type"
                       value={form.label}
-                      onChange={(event) =>
-                        updateField(
-                          "label",
-                          event.target.value as Address["label"],
-                        )
+                      onValueChange={(value) =>
+                        updateField("label", value as Address["label"])
                       }
-                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                    >
-                      <option value="HOME">Home</option>
-                      <option value="OFFICE">Office</option>
-                      <option value="OTHER">Other</option>
-                    </select>
+                      triggerClassName="h-10"
+                      items={[
+                        { value: "HOME", label: "Home" },
+                        { value: "OFFICE", label: "Office" },
+                        { value: "OTHER", label: "Other" },
+                      ]}
+                    />
                   </div>
 
                   <div className="space-y-2">

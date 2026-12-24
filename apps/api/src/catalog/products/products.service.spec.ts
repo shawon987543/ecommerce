@@ -48,6 +48,7 @@ describe('ProductsService remove', () => {
       {} as never,
       {} as never,
       dataSource as never,
+      { sync: vi.fn() } as never,
     );
   });
 
@@ -128,6 +129,7 @@ describe('ProductsService update', () => {
   let productRepository: {
     findOne: ReturnType<typeof vi.fn>;
     save: ReturnType<typeof vi.fn>;
+    createQueryBuilder: ReturnType<typeof vi.fn>;
   };
   let manager: {
     getRepository: ReturnType<typeof vi.fn>;
@@ -151,6 +153,13 @@ describe('ProductsService update', () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
+    const productQueryBuilder = {
+      withDeleted: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
+      getOne: vi.fn().mockResolvedValue(null),
+    };
+
     productRepository = {
       findOne: vi
         .fn()
@@ -160,6 +169,7 @@ describe('ProductsService update', () => {
           name: 'Samsung Galaxy S24 Ultra',
         }),
       save: vi.fn(async (value) => value),
+      createQueryBuilder: vi.fn().mockReturnValue(productQueryBuilder),
     };
 
     manager = {
@@ -177,6 +187,7 @@ describe('ProductsService update', () => {
       {} as never,
       {} as never,
       dataSource as never,
+      { sync: vi.fn() } as never,
     );
   });
 
@@ -243,10 +254,16 @@ describe('ProductsService update', () => {
 
   it('rejects a slug that already belongs to another product', async () => {
     productRepository.findOne.mockReset();
+    productRepository.findOne.mockResolvedValueOnce(existingProduct());
 
-    productRepository.findOne
-      .mockResolvedValueOnce(existingProduct())
-      .mockResolvedValueOnce({ id: 'another-product' });
+    const queryBuilder = {
+      withDeleted: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
+      getOne: vi.fn().mockResolvedValue({ id: 'another-product' }),
+    };
+
+    productRepository.createQueryBuilder.mockReturnValue(queryBuilder);
 
     await expect(
       service.update(productId, { slug: 'existing-product-slug' }),
@@ -271,35 +288,35 @@ describe('ProductsService create', () => {
   const productId = 'product-123';
 
   const createDto = {
-  sku: 'SAM-S24',
-  name: ' Samsung Galaxy S24 ',
-  categoryId,
-  options: [
-    {
-      name: 'Storage',
-      slug: 'storage',
-      values: ['128GB'],
-    },
-    {
-      name: 'Colour',
-      slug: 'colour',
-      values: ['Black'],
-    },
-  ],
-  variants: [
-    {
-      name: ' 128GB Black ',
-      sku: ' sam-s24-128-blk ',
-      regularPrice: '89999.00',
-      discountPrice: '84999.00',
-      isDefault: true,
-      optionSelections: [
-        { optionSlug: 'storage', value: '128GB' },
-        { optionSlug: 'colour', value: 'Black' },
-      ],
-    },
-  ],
-};
+    sku: 'SAM-S24',
+    name: ' Samsung Galaxy S24 ',
+    categoryId,
+    options: [
+      {
+        name: 'Storage',
+        slug: 'storage',
+        values: ['128GB'],
+      },
+      {
+        name: 'Colour',
+        slug: 'colour',
+        values: ['Black'],
+      },
+    ],
+    variants: [
+      {
+        name: ' 128GB Black ',
+        sku: ' sam-s24-128-blk ',
+        regularPrice: '89999.00',
+        discountPrice: '84999.00',
+        isDefault: true,
+        optionSelections: [
+          { optionSlug: 'storage', value: '128GB' },
+          { optionSlug: 'colour', value: 'Black' },
+        ],
+      },
+    ],
+  };
 
   let service: ProductsService;
   let productRepository: {
@@ -307,6 +324,12 @@ describe('ProductsService create', () => {
     save: ReturnType<typeof vi.fn>;
     findOne: ReturnType<typeof vi.fn>;
     createQueryBuilder: ReturnType<typeof vi.fn>;
+  };
+  let productQueryBuilder: {
+    withDeleted: ReturnType<typeof vi.fn>;
+    where: ReturnType<typeof vi.fn>;
+    andWhere: ReturnType<typeof vi.fn>;
+    getOne: ReturnType<typeof vi.fn>;
   };
   let variantRepository: {
     create: ReturnType<typeof vi.fn>;
@@ -341,7 +364,7 @@ describe('ProductsService create', () => {
       variants: [],
     };
 
-    const productQueryBuilder = {
+    productQueryBuilder = {
       withDeleted: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
       andWhere: vi.fn().mockReturnThis(),
@@ -354,10 +377,7 @@ describe('ProductsService create', () => {
         ...value,
         id: productId,
       })),
-      findOne: vi
-        .fn()
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce(createdProduct),
+      findOne: vi.fn().mockResolvedValueOnce(createdProduct),
       createQueryBuilder: vi.fn().mockReturnValue(productQueryBuilder),
     };
 
@@ -369,36 +389,45 @@ describe('ProductsService create', () => {
 
     let variantSequence = 0;
 
-variantRepository = {
-  create: vi.fn((value) => value),
-  save: vi.fn(async (values: Record<string, unknown>[]) =>
-    values.map((value) => ({
-      ...value,
-      id: value.id ?? `variant-${++variantSequence}`,
-    })),
-  ),
-  createQueryBuilder: vi.fn().mockReturnValue(skuQueryBuilder),
-  find: vi.fn().mockResolvedValue([]),
-  update: vi.fn().mockResolvedValue({ affected: 0 }),
-};
+    variantRepository = {
+      create: vi.fn((value) => value),
+      save: vi.fn(async (values: Record<string, unknown>[]) =>
+        values.map((value) => ({
+          ...value,
+          id: value.id ?? `variant-${++variantSequence}`,
+        })),
+      ),
+      createQueryBuilder: vi.fn().mockReturnValue(skuQueryBuilder),
+      find: vi.fn().mockResolvedValue([]),
+      update: vi.fn().mockResolvedValue({ affected: 0 }),
+    };
 
     let optionSequence = 0;
     let valueSequence = 0;
     const optionRepository = {
       create: vi.fn((value) => value),
-      save: vi.fn(async (value) => ({ ...value, id: `option-${++optionSequence}` })),
+      save: vi.fn(async (value) => ({
+        ...value,
+        id: `option-${++optionSequence}`,
+      })),
     };
     const optionValueRepository = {
       create: vi.fn((value) => value),
       save: vi.fn(async (values: Record<string, unknown>[]) =>
-        values.map((value: Record<string, unknown>) => ({ ...value, id: `option-value-${++valueSequence}` })),
+        values.map((value: Record<string, unknown>) => ({
+          ...value,
+          id: `option-value-${++valueSequence}`,
+        })),
       ),
     };
     const mappingRepository = {
       create: vi.fn((value) => value),
       save: vi.fn(async (values) => values),
       delete: vi.fn().mockResolvedValue({ affected: 0 }),
-      createQueryBuilder: vi.fn(() => ({ where: vi.fn().mockReturnThis(), getCount: vi.fn().mockResolvedValue(0) })),
+      createQueryBuilder: vi.fn(() => ({
+        where: vi.fn().mockReturnThis(),
+        getCount: vi.fn().mockResolvedValue(0),
+      })),
     };
     const specificationRepository = {
       create: vi.fn((value) => value),
@@ -434,6 +463,7 @@ variantRepository = {
       {} as never,
       {} as never,
       dataSource as never,
+      { sync: vi.fn() } as never,
     );
   });
 
@@ -454,25 +484,24 @@ variantRepository = {
     });
 
     expect(variantRepository.create).toHaveBeenCalledWith(
-    expect.objectContaining({
-    productId,
-    name: '128GB Black',
-    sku: 'SAM-S24-128-BLK',
-    regularPrice: '89999.00',
-    discountPrice: '84999.00',
-    isDefault: true,
-    isActive: true,
-    combinationHash: expect.stringMatching(/^[a-f0-9]{64}$/),
-  }),
-);
+      expect.objectContaining({
+        productId,
+        name: '128GB Black',
+        sku: 'SAM-S24-128-BLK',
+        regularPrice: '89999.00',
+        discountPrice: '84999.00',
+        isDefault: true,
+        isActive: true,
+        combinationHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+      }),
+    );
 
     expect(result.id).toBe(productId);
     expect(result.slug).toBe('samsung-galaxy-s24');
   });
 
   it('rejects a product when the slug already exists', async () => {
-    productRepository.findOne.mockReset();
-    productRepository.findOne.mockResolvedValue({
+    productQueryBuilder.getOne.mockResolvedValue({
       id: 'existing-product',
     });
 
@@ -524,6 +553,8 @@ variantRepository = {
     };
     let variantRepository: {
       delete: ReturnType<typeof vi.fn>;
+      find: ReturnType<typeof vi.fn>;
+      update: ReturnType<typeof vi.fn>;
       create: ReturnType<typeof vi.fn>;
       save: ReturnType<typeof vi.fn>;
       createQueryBuilder: ReturnType<typeof vi.fn>;
@@ -557,8 +588,15 @@ variantRepository = {
 
       variantRepository = {
         delete: vi.fn().mockResolvedValue({ affected: 1 }),
-        create: vi.fn((values) => values),
-        save: vi.fn(async (values) => values),
+        find: vi.fn().mockResolvedValue([]),
+        update: vi.fn().mockResolvedValue({ affected: 0 }),
+        create: vi.fn((values: Record<string, unknown>) => values),
+        save: vi.fn(async (values: Array<Record<string, unknown>>) =>
+          values.map((value, index) => ({
+            ...value,
+            id: value.id ?? `variant-${index}`,
+          })),
+        ),
         createQueryBuilder: vi.fn().mockReturnValue(skuQueryBuilder),
       };
 
@@ -566,9 +604,10 @@ variantRepository = {
         getRepository: vi.fn((entity) => {
           if (entity === Product) return productRepository;
           if (entity === ProductVariant) return variantRepository;
-          if (entity === ProductOption) return {};
+          if (entity === ProductOption)
+            return { find: vi.fn().mockResolvedValue([]) };
           if (entity === ProductOptionValue) return {};
-          if (entity === ProductVariantOption) return {};
+          if (entity === ProductVariantOption) return { delete: vi.fn() };
           if (entity === ProductSpecification) return {};
 
           throw new Error('Unexpected repository requested.');
@@ -586,6 +625,7 @@ variantRepository = {
         {} as never,
         {} as never,
         dataSource as never,
+        { sync: vi.fn() } as never,
       );
     });
 
@@ -674,24 +714,23 @@ variantRepository = {
 
       const result = await service.update(productId, dto);
 
-      expect(variantRepository.delete).toHaveBeenCalledWith({
-        productId,
-      });
+      expect(variantRepository.update).toHaveBeenCalledWith(
+        { productId },
+        { isDefault: false },
+      );
 
-      expect(variantRepository.create).toHaveBeenCalledWith([
-        {
+      expect(variantRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
           productId,
           name: '256GB Black',
           sku: 'SAM-S24-256-BLK',
           regularPrice: '99999.00',
           discountPrice: null,
-          attributes: {
-            storage: '256GB',
-            colour: 'Black',
-          },
           isActive: true,
-        },
-      ]);
+          stockQuantity: 0,
+          reservedStockQuantity: 0,
+        }),
+      );
 
       expect(variantRepository.save).toHaveBeenCalledTimes(1);
       expect(result).toEqual(updatedProduct);
@@ -709,6 +748,25 @@ variantRepository = {
       };
 
       productRepository.findOne.mockResolvedValueOnce(product);
+      manager.getRepository.mockImplementation((entity) => {
+        if (entity === Product) return productRepository;
+        if (entity === ProductVariant) return variantRepository;
+        if (entity === ProductOption)
+          return {
+            find: vi.fn().mockResolvedValue([
+              {
+                id: 'option-storage',
+                slug: 'storage',
+                values: [
+                  { id: 'value-128', value: '128GB' },
+                  { id: 'value-256', value: '256GB' },
+                ],
+              },
+            ]),
+          };
+        if (entity === ProductVariantOption) return {};
+        throw new Error('Unexpected repository requested.');
+      });
 
       await expect(
         service.update(productId, {
@@ -718,20 +776,20 @@ variantRepository = {
               sku: 'sam-s24-128-blk',
               regularPrice: '89999.00',
               isDefault: true,
+              optionSelections: [{ optionSlug: 'storage', value: '128GB' }],
             },
             {
               name: '256GB Black',
               sku: 'SAM-S24-128-BLK',
               regularPrice: '99999.00',
               isDefault: false,
+              optionSelections: [{ optionSlug: 'storage', value: '256GB' }],
             },
           ],
         }),
       ).rejects.toBeInstanceOf(ConflictException);
 
-      expect(variantRepository.delete).toHaveBeenCalledWith({
-        productId,
-      });
+      expect(variantRepository.update).not.toHaveBeenCalled();
 
       // Duplicate request SKUs are detected before querying the database.
       expect(variantRepository.createQueryBuilder).not.toHaveBeenCalled();
@@ -776,12 +834,6 @@ variantRepository = {
         'variant.sku IN (:...skus)',
         {
           skus: ['SAM-S24-128-BLK'],
-        },
-      );
-      expect(skuQueryBuilder.andWhere).toHaveBeenCalledWith(
-        'variant.productId != :productId',
-        {
-          productId,
         },
       );
     });
@@ -887,9 +939,10 @@ variantRepository = {
       ).rejects.toThrow('Variant save failed');
 
       expect(dataSource.transaction).toHaveBeenCalledTimes(1);
-      expect(variantRepository.delete).toHaveBeenCalledWith({
-        productId,
-      });
+      expect(variantRepository.update).toHaveBeenCalledWith(
+        { productId },
+        { isDefault: false },
+      );
     });
   });
 });

@@ -471,7 +471,9 @@ export default function InventoryPage() {
                 Commerce
               </p>
               <div className="space-y-1">
-                <SidebarItem icon={ShoppingCart}>Orders</SidebarItem>
+                <SidebarItem icon={ShoppingCart} href="/admin/orders">
+                  Orders
+                </SidebarItem>
                 <SidebarItem icon={Boxes} href="/admin/inventory" active>
                   Inventory
                 </SidebarItem>

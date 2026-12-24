@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -15,9 +15,9 @@ import {
   Folder,
   Calendar,
   CreditCard,
-  Settings,
   HelpCircle,
   Search,
+  Columns3,
   Bell,
   ChevronDown,
   ChevronLeft,
@@ -26,19 +26,14 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Star,
-  Tag,
   Plus,
+  Zap,
 } from "lucide-react";
 
 import { UserRole } from "@packages/shared";
 import { Button } from "@repo/ui/components/button";
 import { Badge } from "@repo/ui/components/badge";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@repo/ui/components/card";
+import { Card, CardContent } from "@repo/ui/components/card";
 import {
   Table,
   TableBody,
@@ -48,6 +43,7 @@ import {
   TableRow,
 } from "@repo/ui/components/table";
 import { Skeleton } from "@repo/ui/components/skeleton";
+import { SelectField } from "@repo/ui/components/select";
 import {
   apiFetch,
   clearAuthSession,
@@ -64,6 +60,8 @@ type ProductVariant = {
   discountPrice: string | null;
   isDefault: boolean;
   isActive: boolean;
+  stockQuantity: number;
+  lowStockThreshold: number;
 };
 
 type Category = {
@@ -144,7 +142,7 @@ function formatDate(value: string) {
 function formatPrice(value: string | number) {
   const amount = Number(value);
 
-  if (!Number.isFinite(amount)) return "—";
+  if (!Number.isFinite(amount)) return "â€”";
 
   return new Intl.NumberFormat("en-BD", {
     style: "currency",
@@ -203,8 +201,8 @@ function SidebarLink({
 }) {
   const className = `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors ${
     active
-      ? "bg-[#171717] font-medium"
-      : "text-[#71717a] hover:bg-[#f0f0f0] hover:text-[#18181b]"
+      ? "bg-[#171717] font-medium text-emerald-400"
+      : "text-[#a1a1aa] hover:bg-[#171717] hover:text-white"
   }`;
 
   const content = (
@@ -258,6 +256,7 @@ export default function AdminProductsPage() {
   const [brandId, setBrandId] = useState("");
   const [sortBy, setSortBy] = useState<"createdAt" | "name">("createdAt");
   const [sortOrder, setSortOrder] = useState<"ASC" | "DESC">("DESC");
+  const [showBrand, setShowBrand] = useState(true);
 
   const [page, setPage] = useState(1);
   const [meta, setMeta] = useState<PaginationMeta>({
@@ -490,12 +489,43 @@ export default function AdminProductsPage() {
     setPage(1);
   }
 
-  const activeVariantCount = products.reduce(
-    (total, product) =>
-      total +
-      (product.variants ?? []).filter((variant) => variant.isActive).length,
-    0,
-  );
+  function exportProducts() {
+    const rows = [
+      [
+        "Name",
+        "SKU",
+        "Category",
+        "Brand",
+        "Status",
+        "Variants",
+        "Price",
+        "Created",
+      ],
+      ...products.map((product) => [
+        product.name,
+        product.sku,
+        product.category?.name ?? "",
+        product.brand?.name ?? "",
+        product.status,
+        String((product.variants ?? []).length),
+        String(getProductPrice(product) ?? ""),
+        formatDate(product.createdAt),
+      ]),
+    ];
+    const csv = rows
+      .map((row) =>
+        row.map((value) => `"${value.replaceAll('"', '""')}"`).join(","),
+      )
+      .join("\n");
+    const url = URL.createObjectURL(
+      new Blob([csv], { type: "text/csv;charset=utf-8" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "products.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  }
 
   if (!authorized) {
     return (
@@ -519,33 +549,52 @@ export default function AdminProductsPage() {
         )}
 
         <aside
-          className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-[#e5e7eb] bg-[#fafafa] transition-transform lg:static lg:translate-x-0 ${
+          className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-[#202124] bg-[#090a0b] text-white transition-transform lg:static lg:translate-x-0 ${
             sidebarOpen ? "translate-x-0" : "-translate-x-full"
           }`}
         >
-          <div className="flex h-16 items-center border-b px-6">
-            <Link href="/" className="text-2xl font-bold tracking-tight">
-              voltique<span className="text-primary">.</span>
+          <div className="flex h-16 items-center gap-3 border-b border-[#202124] px-5">
+            <div className="flex size-9 items-center justify-center rounded-xl bg-emerald-600 text-white">
+              <Zap className="size-5" />
+            </div>
+            <Link href="/" className="leading-tight">
+              <span className="block text-sm font-semibold">Voltique</span>
+              <span className="mt-0.5 block text-[10px] font-medium uppercase tracking-[0.16em] text-zinc-500">
+                Dashboard
+              </span>
             </Link>
           </div>
 
           <div className="flex-1 space-y-6 overflow-y-auto p-4">
             <div>
-              <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
                 Overview
               </p>
               <div className="space-y-1">
                 <SidebarLink icon={LayoutDashboard}>Dashboard</SidebarLink>
                 <SidebarLink icon={BarChart3}>Analytics</SidebarLink>
+                <SidebarLink icon={Store}>eCommerce</SidebarLink>
+                <SidebarLink icon={Users}>CRM</SidebarLink>
+                <SidebarLink icon={Folder}>Project</SidebarLink>
+                <SidebarLink icon={CreditCard}>Finance</SidebarLink>
+                <SidebarLink icon={Users}>HR</SidebarLink>
+                <SidebarLink icon={Mail}>Marketing</SidebarLink>
+                <SidebarLink icon={HelpCircle}>Academy</SidebarLink>
+                <SidebarLink icon={Package}>Logistics</SidebarLink>
+                <SidebarLink icon={ShieldCheck}>SaaS</SidebarLink>
+                <SidebarLink icon={BarChart3}>Charts</SidebarLink>
               </div>
             </div>
 
             <div>
-              <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
                 Commerce
               </p>
               <div className="space-y-1">
                 <SidebarLink icon={ShoppingCart}>Orders</SidebarLink>
+                <SidebarLink icon={Package} href="/admin/inventory">
+                  Inventory
+                </SidebarLink>
                 <SidebarLink icon={Package} active href="/admin/products">
                   Products
                 </SidebarLink>
@@ -558,7 +607,7 @@ export default function AdminProductsPage() {
             </div>
 
             <div>
-              <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
                 Apps
               </p>
               <div className="space-y-1">
@@ -568,37 +617,22 @@ export default function AdminProductsPage() {
                 <SidebarLink icon={Calendar}>Calendar</SidebarLink>
               </div>
             </div>
-
-            <div>
-              <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Finance
-              </p>
-              <div className="space-y-1">
-                <SidebarLink icon={CreditCard}>Billing</SidebarLink>
-              </div>
-            </div>
-
-            <div>
-              <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                System
-              </p>
-              <div className="space-y-1">
-                <SidebarLink icon={ShieldCheck}>Roles</SidebarLink>
-                <SidebarLink icon={Settings}>Settings</SidebarLink>
-                <SidebarLink icon={HelpCircle}>Help & Support</SidebarLink>
-              </div>
-            </div>
           </div>
 
-          <div className="border-t p-4">
-            <p className="text-xs text-muted-foreground">Voltique Admin</p>
-            <p className="mt-1 text-sm font-medium">Administrator panel</p>
+          <div className="flex items-center gap-3 border-t border-[#202124] p-4">
+            <div className="flex size-9 items-center justify-center rounded-full bg-emerald-700 text-xs font-semibold">
+              AD
+            </div>
+            <div>
+              <p className="text-sm font-medium">Administrator</p>
+              <p className="text-xs text-zinc-500">Admin</p>
+            </div>
           </div>
         </aside>
 
         <div className="min-w-0 flex-1">
-          <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b bg-background px-4 sm:px-6">
-            <div className="flex items-center gap-3">
+          <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b bg-[#f8fafb] px-4 sm:px-6">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
               <Button
                 variant="ghost"
                 size="icon"
@@ -608,20 +642,26 @@ export default function AdminProductsPage() {
                 <Menu className="size-5" />
               </Button>
 
-              <span className="hidden text-sm text-muted-foreground sm:block">
-                Admin / Commerce / Products
-              </span>
-              <span className="text-sm font-medium sm:hidden">Products</span>
+              <div className="relative hidden w-full max-w-xs sm:block">
+                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  aria-label="Search anything"
+                  placeholder="Search anything..."
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  className="h-9 w-full rounded-lg border bg-[#fbfcfd] pl-9 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 sm:gap-3">
               <Button variant="ghost" size="icon" aria-label="Notifications">
                 <Bell className="size-4" />
               </Button>
 
               <div className="flex items-center gap-2 border-l pl-3">
-                <div className="flex size-9 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
-                  A
+                <div className="flex size-8 items-center justify-center rounded-full bg-emerald-100 text-xs font-semibold text-emerald-800">
+                  AD
                 </div>
                 <div className="hidden sm:block">
                   <p className="text-sm font-medium">Administrator</p>
@@ -632,7 +672,7 @@ export default function AdminProductsPage() {
             </div>
           </header>
 
-          <main className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">
+          <main className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6 lg:p-6">
             <div>
               <p className="mb-3 text-sm text-muted-foreground">
                 Dashboard <span className="mx-2">/</span> Commerce
@@ -645,14 +685,14 @@ export default function AdminProductsPage() {
                     Products
                   </h1>
                   <p className="mt-2 text-sm text-muted-foreground">
-                    Manage your product catalog, variants and publishing status.
+                    Browse and manage your product catalog.
                   </p>
                 </div>
 
                 <Link
                   href="/admin/products/new"
-                  className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium hover:bg-primary/90"
-                  style={{ color: "#FFFFFF" }}
+                  className="inline-flex h-10 items-center justify-center rounded-md bg-emerald-700 px-4 text-sm font-medium text-white hover:bg-emerald-800"
+                  style={{ color: "#fff" }}
                 >
                   <Plus className="mr-2 size-4" />
                   Add product
@@ -660,334 +700,301 @@ export default function AdminProductsPage() {
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-3">
-              <Card>
-                <CardHeader className="pb-2">
-                  <p className="text-sm text-muted-foreground">
-                    Matching products
-                  </p>
-                </CardHeader>
-                <CardContent>
-                  <CardTitle className="text-2xl">
-                    {loading ? "—" : meta.total}
-                  </CardTitle>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Based on current filters
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="pb-2">
-                  <p className="text-sm text-muted-foreground">
-                    Products on this page
-                  </p>
-                </CardHeader>
-                <CardContent>
-                  <CardTitle className="text-2xl">
-                    {loading ? "—" : products.length}
-                  </CardTitle>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Maximum {PAGE_SIZE} per page
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="pb-2">
-                  <p className="text-sm text-muted-foreground">
-                    Active variants on this page
-                  </p>
-                </CardHeader>
-                <CardContent>
-                  <CardTitle className="text-2xl">
-                    {loading ? "—" : activeVariantCount}
-                  </CardTitle>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Across current page products
-                  </p>
-                </CardContent>
-              </Card>
-            </div>
-
-            <Card>
-              <CardHeader className="gap-4">
-                <div>
-                  <CardTitle>Product catalog</CardTitle>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Search, filter and review your products.
-                  </p>
-                </div>
-
-                <div className="flex flex-col gap-3">
-                  <div className="flex flex-col gap-3 sm:flex-row">
-                    <div className="relative flex-1">
-                      <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                      <input
-                        aria-label="Search products"
-                        placeholder="Search by product name, SKU or slug..."
-                        value={search}
-                        onChange={(event) => setSearch(event.target.value)}
-                        className="h-10 w-full rounded-lg border bg-background pl-9 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      />
-                    </div>
-
-                    <Button
-                      variant="outline"
-                      onClick={clearFilters}
-                      className="shrink-0"
-                    >
-                      <SlidersHorizontal className="mr-2 size-4" />
-                      Clear filters
-                    </Button>
-                  </div>
-
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <select
-                      aria-label="Filter by status"
-                      value={status}
-                      onChange={(event) => {
-                        setStatus(event.target.value as StatusFilter);
-                        setPage(1);
-                      }}
-                      className="h-10 rounded-lg border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <option value="ALL">All statuses</option>
-                      <option value="DRAFT">Draft</option>
-                      <option value="PUBLISHED">Published</option>
-                      <option value="ARCHIVED">Archived</option>
-                    </select>
-
-                    <select
-                      aria-label="Filter by category"
-                      value={categoryId}
-                      onChange={(event) => {
-                        setCategoryId(event.target.value);
-                        setPage(1);
-                      }}
-                      className="h-10 rounded-lg border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <option value="">All categories</option>
-                      {categories.map((category) => (
-                        <option key={category.id} value={category.id}>
-                          {category.name}
-                          {!category.isActive ? " (Inactive)" : ""}
-                        </option>
-                      ))}
-                    </select>
-
-                    <select
-                      aria-label="Filter by brand"
-                      value={brandId}
-                      onChange={(event) => {
-                        setBrandId(event.target.value);
-                        setPage(1);
-                      }}
-                      className="h-10 rounded-lg border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <option value="">All brands</option>
-                      {brands.map((brand) => (
-                        <option key={brand.id} value={brand.id}>
-                          {brand.name}
-                          {!brand.isActive ? " (Inactive)" : ""}
-                        </option>
-                      ))}
-                    </select>
-
-                    <select
-                      aria-label="Sort products"
-                      value={`${sortBy}:${sortOrder}`}
-                      onChange={(event) => {
-                        const [field, order] = event.target.value.split(":");
-                        setSortBy(field as "createdAt" | "name");
-                        setSortOrder(order as "ASC" | "DESC");
-                        setPage(1);
-                      }}
-                      className="h-10 rounded-lg border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <option value="createdAt:DESC">Newest first</option>
-                      <option value="createdAt:ASC">Oldest first</option>
-                      <option value="name:ASC">Name A–Z</option>
-                      <option value="name:DESC">Name Z–A</option>
-                    </select>
-                  </div>
-                </div>
-              </CardHeader>
-
-              <CardContent>
-                {error && (
-                  <div
-                    role="alert"
-                    className="mb-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
-                  >
-                    {error}
-                  </div>
+            <section className="space-y-4">
+              <div
+                className="inline-flex rounded-lg bg-muted p-1"
+                role="tablist"
+                aria-label="Filter products by status"
+              >
+                {(["ALL", "PUBLISHED", "DRAFT", "ARCHIVED"] as const).map(
+                  (value) => {
+                    const label =
+                      value === "ALL"
+                        ? "All products"
+                        : value.charAt(0) + value.slice(1).toLowerCase();
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        role="tab"
+                        aria-selected={status === value}
+                        onClick={() => {
+                          setStatus(value);
+                          setPage(1);
+                        }}
+                        className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm transition-colors ${status === value ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  },
                 )}
-
-                {loading ? (
-                  <div className="space-y-3">
-                    <Skeleton className="h-10 w-full" />
-                    <Skeleton className="h-16 w-full" />
-                    <Skeleton className="h-16 w-full" />
-                    <Skeleton className="h-16 w-full" />
-                    <Skeleton className="h-16 w-full" />
+              </div>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                  <div className="relative min-w-0 w-full sm:max-w-sm">
+                    <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                    <input
+                      aria-label="Search products"
+                      placeholder="Search products..."
+                      value={search}
+                      onChange={(event) => setSearch(event.target.value)}
+                      className="h-9 w-full rounded-md border bg-background pl-9 pr-3 text-sm outline-none transition-shadow placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                    />
                   </div>
-                ) : products.length === 0 ? (
-                  <div className="py-12 text-center">
-                    <Package className="mx-auto mb-3 size-10 text-muted-foreground" />
-                    <p className="font-medium">No products found</p>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      Try changing your search or filters.
-                    </p>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="mt-4"
-                      onClick={clearFilters}
+                  <SelectField
+                    aria-label="Category"
+                    value={categoryId}
+                    onValueChange={(value) => {
+                      setCategoryId(value);
+                      setPage(1);
+                    }}
+                    placeholder="All categories"
+                    triggerClassName="w-auto min-w-[140px]"
+                    items={[
+                      { value: null, label: "All categories" },
+                      ...categories.map((category) => ({
+                        value: category.id,
+                        label: `${category.name}${category.isActive ? "" : " (Inactive)"}`,
+                      })),
+                    ]}
+                  />
+
+                  <SelectField
+                    aria-label="Brand"
+                    value={brandId}
+                    onValueChange={(value) => {
+                      setBrandId(value);
+                      setPage(1);
+                    }}
+                    placeholder="All brands"
+                    triggerClassName="w-auto min-w-[140px]"
+                    items={[
+                      { value: null, label: "All brands" },
+                      ...brands.map((brand) => ({
+                        value: brand.id,
+                        label: `${brand.name}${brand.isActive ? "" : " (Inactive)"}`,
+                      })),
+                    ]}
+                  />
+
+                  <SelectField
+                    aria-label="Sort products"
+                    value={`${sortBy}:${sortOrder}`}
+                    onValueChange={(value) => {
+                      const [field, order] = value.split(":");
+                      setSortBy(field as "createdAt" | "name");
+                      setSortOrder(order as "ASC" | "DESC");
+                      setPage(1);
+                    }}
+                    triggerClassName="w-auto min-w-[140px]"
+                    items={[
+                      { value: "createdAt:DESC", label: "Newest first" },
+                      { value: "createdAt:ASC", label: "Oldest first" },
+                      { value: "name:ASC", label: "Name Aâ€“Z" },
+                      { value: "name:DESC", label: "Name Zâ€“A" },
+                    ]}
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={clearFilters}
+                    className="h-9"
+                  >
+                    <SlidersHorizontal className="mr-2 size-4" /> Reset
+                  </Button>
+                </div>
+                <div className="flex flex-wrap gap-2 self-start sm:self-auto">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-9"
+                    aria-pressed={showBrand}
+                    onClick={() => setShowBrand((visible) => !visible)}
+                  >
+                    <Columns3 className="mr-2 size-4" /> Columns
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-9"
+                    onClick={exportProducts}
+                    disabled={products.length === 0}
+                  >
+                    Export
+                  </Button>
+                </div>
+              </div>
+
+              <Card className="overflow-hidden rounded-xl border-border/80 bg-card shadow-sm">
+                <CardContent className="p-0">
+                  {error && (
+                    <div
+                      role="alert"
+                      className="mb-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
                     >
-                      Clear filters
-                    </Button>
-                  </div>
-                ) : (
-                  <>
-                    <div className="overflow-x-auto">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>Product</TableHead>
-                            <TableHead>Category / Brand</TableHead>
-                            <TableHead>Variants</TableHead>
-                            <TableHead>Price from</TableHead>
-                            <TableHead>Status</TableHead>
-                            <TableHead>Created</TableHead>
-                            <TableHead className="text-right">
-                              Actions
-                            </TableHead>
-                          </TableRow>
-                        </TableHeader>
+                      {error}
+                    </div>
+                  )}
 
-                        <TableBody>
-                          {products.map((product) => {
-                            const variants = product.variants ?? [];
-                            const activeVariants = variants.filter(
-                              (variant) => variant.isActive,
-                            );
-                            const lowestPrice = getProductPrice(product);
+                  {loading ? (
+                    <div className="space-y-3 p-4">
+                      <Skeleton className="h-10 w-full" />
+                      <Skeleton className="h-16 w-full" />
+                      <Skeleton className="h-16 w-full" />
+                      <Skeleton className="h-16 w-full" />
+                      <Skeleton className="h-16 w-full" />
+                    </div>
+                  ) : products.length === 0 ? (
+                    <div className="py-12 text-center">
+                      <Package className="mx-auto mb-3 size-10 text-muted-foreground" />
+                      <p className="font-medium">No products found</p>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        Try changing your search or filters.
+                      </p>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="mt-4"
+                        onClick={clearFilters}
+                      >
+                        Clear filters
+                      </Button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="overflow-x-auto">
+                        <Table>
+                          <TableHeader className="bg-muted/30">
+                            <TableRow>
+                              <TableHead>Product</TableHead>
+                              <TableHead>Category</TableHead>
+                              <TableHead>Variants</TableHead>
+                              <TableHead>Price</TableHead>
+                              <TableHead>Status</TableHead>
+                              <TableHead>Created</TableHead>
+                              <TableHead className="text-right">
+                                Actions
+                              </TableHead>
+                            </TableRow>
+                          </TableHeader>
 
-                            return (
-                              <TableRow key={product.id}>
-                                <TableCell>
-                                  <div className="flex min-w-[230px] items-center gap-3">
-                                    <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-muted/50">
-                                      {product.images?.[0]?.secureUrl ? (
-                                        <img
-                                          src={product.images[0].secureUrl}
-                                          alt={
-                                            product.images[0].altText ||
-                                            product.name
-                                          }
-                                          className="size-full object-cover"
-                                        />
-                                      ) : (
-                                        <Package className="size-5 text-muted-foreground" />
-                                      )}
-                                    </div>
+                          <TableBody>
+                            {products.map((product) => {
+                              const variants = product.variants ?? [];
+                              const activeVariants = variants.filter(
+                                (variant) => variant.isActive,
+                              );
+                              const totalStock = variants.reduce(
+                                (total, variant) =>
+                                  total + (variant.stockQuantity ?? 0),
+                                0,
+                              );
+                              const lowStockVariants = variants.filter(
+                                (variant) =>
+                                  variant.stockQuantity > 0 &&
+                                  variant.stockQuantity <=
+                                    variant.lowStockThreshold,
+                              ).length;
+                              const outOfStockVariants = variants.filter(
+                                (variant) => variant.stockQuantity === 0,
+                              ).length;
+                              const lowestPrice = getProductPrice(product);
 
-                                    <div className="min-w-0">
-                                      <div className="flex items-center gap-2">
-                                        <p className="truncate font-semibold">
-                                          {product.name}
-                                        </p>
-                                        {product.isFeatured && (
-                                          <Star
-                                            className="size-3.5 shrink-0 fill-amber-400 text-amber-500"
-                                            aria-label="Featured product"
+                              return (
+                                <TableRow key={product.id}>
+                                  <TableCell>
+                                    <div className="flex min-w-[260px] items-center gap-3">
+                                      <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-muted/50">
+                                        {product.images?.[0]?.secureUrl ? (
+                                          <img
+                                            src={product.images[0].secureUrl}
+                                            alt={
+                                              product.images[0].altText ||
+                                              product.name
+                                            }
+                                            className="size-full object-cover"
                                           />
+                                        ) : (
+                                          <Package className="size-5 text-muted-foreground" />
                                         )}
                                       </div>
 
-                                      <p className="mt-1 text-xs text-muted-foreground">
-                                        SKU: {product.sku}
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-2">
+                                          <p className="truncate font-semibold">
+                                            {product.name}
+                                          </p>
+                                          {product.isFeatured && (
+                                            <Star
+                                              className="size-3.5 shrink-0 fill-amber-400 text-amber-500"
+                                              aria-label="Featured product"
+                                            />
+                                          )}
+                                        </div>
+
+                                        <p className="mt-1 truncate text-xs text-muted-foreground">
+                                          SKU {product.sku}{" "}
+                                          <span className="px-1">Â·</span>{" "}
+                                          {product.slug}
+                                        </p>
+                                      </div>
+                                    </div>
+                                  </TableCell>
+
+                                  <TableCell>
+                                    <div className="min-w-28">
+                                      <p className="text-sm">
+                                        {product.category?.name ?? "â€”"}
                                       </p>
-                                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                                        {product.slug}
+                                      {showBrand && (
+                                        <p className="mt-1 text-xs text-muted-foreground">
+                                          {product.brand?.name ?? "No brand"}
+                                        </p>
+                                      )}
+                                    </div>
+                                  </TableCell>
+
+                                  <TableCell>
+                                    <div className="min-w-24">
+                                      <p className="font-medium">
+                                        {activeVariants.length} active
+                                      </p>
+                                      <p className="text-xs text-muted-foreground">
+                                        {variants.length}{" "}
+                                        {variants.length === 1
+                                          ? "variant"
+                                          : "variants"}
+                                      </p>
+                                      <p className="mt-1 text-xs text-muted-foreground">
+                                        Stock: {totalStock} Â· Low:{" "}
+                                        {lowStockVariants} Â· Out:{" "}
+                                        {outOfStockVariants}
                                       </p>
                                     </div>
-                                  </div>
-                                </TableCell>
+                                  </TableCell>
 
-                                <TableCell>
-                                  <div className="min-w-[130px] space-y-1">
-                                    <p className="flex items-center gap-1.5 text-sm">
-                                      <Folder className="size-3.5 text-muted-foreground" />
-                                      {product.category?.name ?? "—"}
-                                    </p>
-                                    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                                      <Tag className="size-3.5" />
-                                      {product.brand?.name ?? "No brand"}
-                                    </p>
-                                  </div>
-                                </TableCell>
+                                  <TableCell>
+                                    <span className="whitespace-nowrap font-medium">
+                                      {lowestPrice === null
+                                        ? "â€”"
+                                        : formatPrice(lowestPrice)}
+                                    </span>
+                                  </TableCell>
 
-                                <TableCell>
-                                  <div className="min-w-[90px]">
-                                    <p className="font-medium">
-                                      {variants.length}
-                                    </p>
-                                    <p className="text-xs text-muted-foreground">
-                                      {activeVariants.length} active
-                                    </p>
-                                  </div>
-                                </TableCell>
+                                  <TableCell>
+                                    <StatusBadge status={product.status} />
+                                  </TableCell>
 
-                                <TableCell>
-                                  <span className="whitespace-nowrap font-medium">
-                                    {lowestPrice === null
-                                      ? "—"
-                                      : formatPrice(lowestPrice)}
-                                  </span>
-                                </TableCell>
+                                  <TableCell>
+                                    <span className="whitespace-nowrap text-sm text-muted-foreground">
+                                      {formatDate(product.createdAt)}
+                                    </span>
+                                  </TableCell>
 
-                                <TableCell>
-                                  <StatusBadge status={product.status} />
-                                </TableCell>
-
-                                <TableCell>
-                                  <span className="whitespace-nowrap text-sm text-muted-foreground">
-                                    {formatDate(product.createdAt)}
-                                  </span>
-                                </TableCell>
-
-                                <TableCell>
-                                  <div className="flex items-center justify-end gap-2">
-                                    {product.status === "ARCHIVED" ? (
-                                      <Button
-                                        size="sm"
-                                        variant="outline"
-                                        disabled={
-                                          loading ||
-                                          actionProductId === product.id
-                                        }
-                                        onClick={() =>
-                                          handleProductAction(
-                                            product,
-                                            "restore",
-                                          )
-                                        }
-                                      >
-                                        {actionProductId === product.id
-                                          ? "Restoring..."
-                                          : "Restore"}
-                                      </Button>
-                                    ) : (
-                                      <>
-                                        <Link
-                                          href={`/admin/products/${product.id}/edit`}
-                                          className="inline-flex h-9 items-center rounded-lg border px-3 text-sm font-medium transition-colors hover:bg-muted"
-                                        >
-                                          Edit
-                                        </Link>
-
+                                  <TableCell>
+                                    <div className="flex items-center justify-end gap-2">
+                                      {product.status === "ARCHIVED" ? (
                                         <Button
                                           size="sm"
                                           variant="outline"
@@ -998,65 +1005,93 @@ export default function AdminProductsPage() {
                                           onClick={() =>
                                             handleProductAction(
                                               product,
-                                              "archive",
+                                              "restore",
                                             )
                                           }
                                         >
                                           {actionProductId === product.id
-                                            ? "Archiving..."
-                                            : "Archive"}
+                                            ? "Restoring..."
+                                            : "Restore"}
                                         </Button>
-                                      </>
-                                    )}
-                                  </div>
-                                </TableCell>
-                              </TableRow>
-                            );
-                          })}
-                        </TableBody>
-                      </Table>
-                    </div>
+                                      ) : (
+                                        <>
+                                          <Link
+                                            href={`/admin/products/${product.id}/edit`}
+                                            className="inline-flex h-9 items-center rounded-lg border px-3 text-sm font-medium transition-colors hover:bg-muted"
+                                          >
+                                            Edit
+                                          </Link>
 
-                    <div className="mt-5 flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
-                      <p className="text-sm text-muted-foreground">
-                        Showing{" "}
-                        {meta.total === 0
-                          ? 0
-                          : (meta.page - 1) * meta.limit + 1}{" "}
-                        to {Math.min(meta.page * meta.limit, meta.total)} of{" "}
-                        {meta.total} products
-                      </p>
-
-                      <div className="flex items-center gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={page <= 1 || loading}
-                          onClick={() => setPage((current) => current - 1)}
-                        >
-                          <ChevronLeft className="mr-1 size-4" />
-                          Previous
-                        </Button>
-
-                        <span className="min-w-20 text-center text-sm text-muted-foreground">
-                          Page {meta.page} of {Math.max(meta.totalPages, 1)}
-                        </span>
-
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={page >= meta.totalPages || loading}
-                          onClick={() => setPage((current) => current + 1)}
-                        >
-                          Next
-                          <ChevronRight className="ml-1 size-4" />
-                        </Button>
+                                          <Button
+                                            size="sm"
+                                            variant="outline"
+                                            disabled={
+                                              loading ||
+                                              actionProductId === product.id
+                                            }
+                                            onClick={() =>
+                                              handleProductAction(
+                                                product,
+                                                "archive",
+                                              )
+                                            }
+                                          >
+                                            {actionProductId === product.id
+                                              ? "Archiving..."
+                                              : "Archive"}
+                                          </Button>
+                                        </>
+                                      )}
+                                    </div>
+                                  </TableCell>
+                                </TableRow>
+                              );
+                            })}
+                          </TableBody>
+                        </Table>
                       </div>
-                    </div>
-                  </>
-                )}
-              </CardContent>
-            </Card>
+
+                      <div className="flex flex-col gap-3 border-t px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+                        <p className="text-sm text-muted-foreground">
+                          Showing{" "}
+                          {meta.total === 0
+                            ? 0
+                            : (meta.page - 1) * meta.limit + 1}{" "}
+                          to {Math.min(meta.page * meta.limit, meta.total)} of{" "}
+                          {meta.total} products
+                        </p>
+
+                        <div className="flex items-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={page <= 1 || loading}
+                            onClick={() => setPage((current) => current - 1)}
+                          >
+                            <ChevronLeft className="mr-1 size-4" />
+                            Previous
+                          </Button>
+
+                          <span className="min-w-20 text-center text-sm text-muted-foreground">
+                            Page {meta.page} of {Math.max(meta.totalPages, 1)}
+                          </span>
+
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={page >= meta.totalPages || loading}
+                            onClick={() => setPage((current) => current + 1)}
+                          >
+                            Next
+                            <ChevronRight className="ml-1 size-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </CardContent>
+              </Card>
+            </section>
           </main>
         </div>
       </div>
