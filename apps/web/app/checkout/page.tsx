@@ -4,7 +4,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { UserRole } from "@packages/shared";
 import { apiFetch, clearAuthSession, getAuthSessionUser } from "@/lib/api";
-import { getCart, getCartSubtotal, clearCart, type CartItem } from "@/lib/cart";
+import {
+  getCart,
+  getCartSubtotal,
+  clearCart,
+  clearCustomerCart,
+  loadCartForCurrentUser,
+  type CartItem,
+} from "@/lib/cart";
 
 type Address = {
   id: string;
@@ -50,10 +57,11 @@ function formatPrice(value: string | number): string {
 function getCheckoutKey(
   addressId: string,
   items: CartItem[],
+  paymentMethod: "COD" | "ONLINE",
 ): { storageKey: string; idempotencyKey: string } {
   const payload = {
     addressId,
-    paymentMethod: "COD",
+    paymentMethod,
     items: items
       .map((item) => ({
         variantId: item.variantId,
@@ -81,6 +89,7 @@ export default function CheckoutPage() {
   const [items, setItems] = useState<CartItem[]>([]);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<"COD" | "ONLINE">("COD");
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -91,7 +100,7 @@ export default function CheckoutPage() {
     setError("");
 
     try {
-      const cartItems = getCart();
+      const cartItems = await loadCartForCurrentUser();
       setItems(cartItems);
 
       if (cartItems.length === 0) {
@@ -187,6 +196,7 @@ export default function CheckoutPage() {
       const { storageKey, idempotencyKey } = getCheckoutKey(
         selectedAddressId,
         currentItems,
+        paymentMethod,
       );
 
       const response = await apiFetch("/orders", {
@@ -197,7 +207,7 @@ export default function CheckoutPage() {
         body: JSON.stringify({
           idempotencyKey,
           addressId: selectedAddressId,
-          paymentMethod: "COD",
+          paymentMethod,
           items: currentItems.map((item) => ({
             variantId: item.variantId,
             quantity: item.quantity,
@@ -217,9 +227,40 @@ export default function CheckoutPage() {
 
       const order: CreatedOrder = await response.json();
 
+      if (paymentMethod === "ONLINE") {
+        const paymentResponse = await apiFetch(
+          `/payments/sslcommerz/orders/${order.id}/session`,
+          { method: "POST" },
+        );
+
+        if (!paymentResponse.ok) {
+          throw new Error(await readError(paymentResponse));
+        }
+
+        const payment: { gatewayPageUrl?: string } = await paymentResponse.json();
+        if (!payment.gatewayPageUrl) {
+          throw new Error("The payment gateway did not return a checkout URL.");
+        }
+
+        try {
+          await clearCustomerCart();
+        } catch {
+          // The order already exists even if cart cleanup fails.
+          clearCart();
+        }
+        localStorage.removeItem(storageKey);
+        window.location.assign(payment.gatewayPageUrl);
+        return;
+      }
+
       // Keep the idempotency key until the order response is received.
       // A network retry before success will reuse the same key.
-      clearCart();
+      try {
+        await clearCustomerCart();
+      } catch {
+        // The order already exists even if cart cleanup fails.
+        clearCart();
+      }
       localStorage.removeItem(storageKey);
 
       router.replace(
@@ -380,24 +421,37 @@ export default function CheckoutPage() {
               <div className="rounded-xl border border-slate-200 bg-white p-6">
                 <h2 className="text-lg font-semibold">Payment method</h2>
 
-                <div className="mt-4 rounded-xl border border-emerald-300 bg-emerald-50 p-4">
-                  <div className="flex items-start gap-3">
-                    <span className="mt-1 flex size-4 items-center justify-center rounded-full border-4 border-emerald-600 bg-white" />
-                    <div>
-                      <p className="font-semibold text-emerald-900">
-                        Cash on Delivery (COD)
-                      </p>
-                      <p className="mt-1 text-sm text-emerald-800">
-                        Pay when your order is delivered.
-                      </p>
-                    </div>
-                  </div>
-                </div>
+                <div className="mt-4 space-y-3">
+                  <label className={`flex cursor-pointer gap-3 rounded-xl border p-4 ${paymentMethod === "COD" ? "border-emerald-500 bg-emerald-50" : "border-slate-200"}`}>
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      value="COD"
+                      checked={paymentMethod === "COD"}
+                      onChange={() => setPaymentMethod("COD")}
+                      className="mt-1 size-4 accent-emerald-600"
+                    />
+                    <span>
+                      <span className="block font-semibold">Cash on Delivery (COD)</span>
+                      <span className="mt-1 block text-sm text-slate-600">Pay when your order is delivered.</span>
+                    </span>
+                  </label>
 
-                <p className="mt-3 text-xs leading-5 text-slate-500">
-                  Online payment is not available yet because a verified payment
-                  gateway has not been connected.
-                </p>
+                  <label className={`flex cursor-pointer gap-3 rounded-xl border p-4 ${paymentMethod === "ONLINE" ? "border-blue-500 bg-blue-50" : "border-slate-200"}`}>
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      value="ONLINE"
+                      checked={paymentMethod === "ONLINE"}
+                      onChange={() => setPaymentMethod("ONLINE")}
+                      className="mt-1 size-4 accent-blue-600"
+                    />
+                    <span>
+                      <span className="block font-semibold">Online Payment</span>
+                      <span className="mt-1 block text-sm text-slate-600">Pay securely through SSLCOMMERZ.</span>
+                    </span>
+                  </label>
+                </div>
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-white p-6">
@@ -484,7 +538,11 @@ export default function CheckoutPage() {
                 }
                 className="mt-6 w-full rounded-lg bg-blue-600 px-5 py-3.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {submitting ? "Placing order..." : "Place COD order"}
+                {submitting
+                  ? "Processing..."
+                  : paymentMethod === "ONLINE"
+                    ? "Continue to Online Payment"
+                    : "Place COD order"}
               </button>
 
               <p className="mt-3 text-center text-xs text-slate-500">

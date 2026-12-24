@@ -132,6 +132,7 @@ export default function CustomerOrdersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [warning, setWarning] = useState("");
 
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [selectedItem, setSelectedItem] = useState<SelectedReturnItem | null>(
@@ -186,14 +187,37 @@ export default function CustomerOrdersPage() {
   }, [loadData]);
 
   useEffect(() => {
-    const orderNumber = new URLSearchParams(window.location.search).get(
-      "placed",
-    );
+    const params = new URLSearchParams(window.location.search);
+    const orderNumber = params.get("placed");
+    const payment = params.get("payment");
 
-    if (orderNumber) {
-      setSuccess(
-        `Order ${orderNumber} placed successfully using Cash on Delivery.`,
-      );
+    if (!orderNumber) return;
+
+    switch (payment) {
+      case "success":
+        setSuccess(
+          `Payment for order ${orderNumber} was verified successfully.`,
+        );
+        break;
+      case "failed":
+        setError(
+          `Payment for order ${orderNumber} failed. You can place a new order.`,
+        );
+        break;
+      case "pending":
+        setWarning(
+          `Payment for order ${orderNumber} is still pending. Please wait for confirmation.`,
+        );
+        break;
+      case "review":
+        setWarning(
+          `Payment for order ${orderNumber} requires manual verification. Please contact support before attempting another payment.`,
+        );
+        break;
+      default:
+        setSuccess(
+          `Order ${orderNumber} placed successfully using Cash on Delivery.`,
+        );
     }
   }, []);
 
@@ -207,6 +231,7 @@ export default function CustomerOrdersPage() {
     setBusyOrderId(order.id);
     setError("");
     setSuccess("");
+    setWarning("");
 
     try {
       const response = await apiFetch(`/orders/${order.id}/cancel`, {
@@ -243,6 +268,7 @@ export default function CustomerOrdersPage() {
     setReturnReason("");
     setError("");
     setSuccess("");
+    setWarning("");
   }
 
   async function handleReturnSubmit(event: FormEvent<HTMLFormElement>) {
@@ -270,6 +296,7 @@ export default function CustomerOrdersPage() {
     setSubmittingReturn(true);
     setError("");
     setSuccess("");
+    setWarning("");
 
     try {
       const response = await apiFetch("/orders/returns", {
@@ -357,6 +384,15 @@ export default function CustomerOrdersPage() {
             className="mb-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
           >
             {error}
+          </div>
+        )}
+
+        {warning && (
+          <div
+            role="status"
+            className="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+          >
+            {warning}
           </div>
         )}
 

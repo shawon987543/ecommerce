@@ -15,6 +15,8 @@ import { UserAddress } from '../database/entities/user-address.entity.js';
 import { ProductVariant } from '../catalog/entities/product-variant.entity.js';
 import { InventoryTransaction } from '../catalog/entities/inventory-transaction.entity.js';
 import { InventoryAlertsService } from '../catalog/products/inventory-alerts.service.js';
+import { CouponsService } from '../coupons/coupons.service.js';
+import { CouponUsageStatus } from '../coupons/entities/coupon-usage.entity.js';
 
 import {
   Order,
@@ -37,6 +39,7 @@ export class OrdersService {
     @InjectDataSource()
     private readonly dataSource: DataSource,
     private readonly inventoryAlertsService: InventoryAlertsService,
+    private readonly couponsService: CouponsService,
   ) {}
 
   async inspectReturnRequest(
@@ -239,6 +242,7 @@ export class OrdersService {
         JSON.stringify({
           addressId: dto.addressId,
           paymentMethod: dto.paymentMethod,
+          couponCode: dto.couponCode?.trim().toUpperCase() || null,
           items: [...mergedItems.entries()]
             .sort(([a], [b]) => a.localeCompare(b))
             .map(([variantId, quantity]) => ({
@@ -345,8 +349,8 @@ export class OrdersService {
       subtotal = Number(subtotal.toFixed(2));
 
       const shippingCost = 0;
-      const total = Number((subtotal + shippingCost).toFixed(2));
-
+      const couponCode = dto.couponCode?.trim().toUpperCase() || null;
+      const initialTotal = Number((subtotal + shippingCost).toFixed(2));
       const reservationExpiresAt =
         dto.paymentMethod === PaymentMethod.ONLINE
           ? new Date(Date.now() + 15 * 60 * 1000)
@@ -367,7 +371,9 @@ export class OrdersService {
         paymentMethod: dto.paymentMethod,
         subtotal: subtotal.toFixed(2),
         shippingCost: shippingCost.toFixed(2),
-        total: total.toFixed(2),
+        discountAmount: '0.00',
+        couponCode,
+        total: initialTotal.toFixed(2),
         reservationExpiresAt,
         paidAt: null,
         cancelledAt: null,
@@ -382,6 +388,34 @@ export class OrdersService {
       });
 
       const savedOrder = await orderRepository.save(order);
+
+      let discountAmount = 0;
+      if (couponCode) {
+        discountAmount = await this.couponsService.reserveCoupon(
+          manager,
+          couponCode,
+          subtotal,
+          user.id,
+          savedOrder.id,
+        );
+      }
+
+      const finalTotal = Number(
+        (subtotal + shippingCost - discountAmount).toFixed(2),
+      );
+
+      if (
+        dto.paymentMethod === PaymentMethod.ONLINE &&
+        (finalTotal < 10 || finalTotal > 500_000)
+      ) {
+        throw new BadRequestException(
+          'Online payment amount must be between BDT 10.00 and BDT 500,000.00.',
+        );
+      }
+
+      savedOrder.discountAmount = discountAmount.toFixed(2);
+      savedOrder.total = finalTotal.toFixed(2);
+      await orderRepository.save(savedOrder);
 
       const orderItems: OrderItem[] = [];
       const inventoryTransactions: InventoryTransaction[] = [];
@@ -546,6 +580,12 @@ export class OrdersService {
       order.paidAt = new Date();
       order.reservationExpiresAt = null;
 
+      await this.couponsService.updateUsageStatus(
+        manager,
+        order.id,
+        CouponUsageStatus.REDEEMED,
+      );
+
       return manager.getRepository(Order).save(order);
     });
   }
@@ -635,6 +675,94 @@ export class OrdersService {
       order.status = OrderStatus.CANCELLED;
       order.paymentStatus = PaymentStatus.FAILED;
       order.cancelledAt = new Date();
+      order.reservationExpiresAt = null;
+
+      await this.couponsService.updateUsageStatus(
+        manager,
+        order.id,
+        CouponUsageStatus.RELEASED,
+      );
+
+      return manager.getRepository(Order).save(order);
+    });
+  }
+
+  async flagPaymentForReview(orderId: string, reason: string): Promise<Order> {
+    return this.dataSource.transaction(async (manager: EntityManager) => {
+      const order = await manager
+        .getRepository(Order)
+        .createQueryBuilder('order')
+        .where('order.id = :orderId', { orderId })
+        .setLock('pessimistic_write')
+        .getOne();
+
+      if (!order) {
+        throw new NotFoundException('Order not found.');
+      }
+
+      if (
+        order.paymentMethod !== PaymentMethod.ONLINE ||
+        order.paymentStatus === PaymentStatus.PAID ||
+        order.paymentStatus === PaymentStatus.REFUND_PENDING
+      ) {
+        return order;
+      }
+
+      const items = await manager.getRepository(OrderItem).find({
+        where: { orderId: order.id },
+        order: { variantId: 'ASC' },
+      });
+
+      for (const item of items) {
+        const movementKey = `ORDER:${order.id}:ITEM:${item.id}:RELEASE`;
+        const existingMovement = await manager
+          .getRepository(InventoryTransaction)
+          .findOne({ where: { movementKey } });
+
+        // The expiry scheduler or a verified failure callback may already have
+        // released this reservation. Never release the same quantity twice.
+        if (existingMovement) continue;
+
+        const variant = await manager
+          .getRepository(ProductVariant)
+          .createQueryBuilder('variant')
+          .where('variant.id = :id', { id: item.variantId })
+          .setLock('pessimistic_write')
+          .getOne();
+
+        if (!variant || variant.reservedStockQuantity < item.quantity) {
+          throw new BadRequestException(
+            `Reserved stock inconsistency for SKU ${item.sku}.`,
+          );
+        }
+
+        const reservedBefore = variant.reservedStockQuantity;
+        variant.reservedStockQuantity -= item.quantity;
+        await manager.getRepository(ProductVariant).save(variant);
+
+        await manager.getRepository(InventoryTransaction).insert({
+          variantId: variant.id,
+          orderId: order.id,
+          orderItemId: item.id,
+          quantityBefore: variant.stockQuantity,
+          quantityAfter: variant.stockQuantity,
+          change: 0,
+          reservedQuantityBefore: reservedBefore,
+          reservedQuantityAfter: variant.reservedStockQuantity,
+          reason: reason.slice(0, 250),
+          adjustedBy: null,
+          type: 'RESERVATION_RELEASE',
+          movementKey,
+        });
+
+        await this.inventoryAlertsService.sync(manager, variant);
+      }
+
+      // Money was reported as received, but stock must not be allocated to a
+      // payment that is risky or whose reservation is no longer valid.
+      order.status = OrderStatus.CANCELLED;
+      order.paymentStatus = PaymentStatus.REFUND_PENDING;
+      order.cancelledAt ??= new Date();
       order.reservationExpiresAt = null;
 
       return manager.getRepository(Order).save(order);
@@ -865,6 +993,14 @@ export class OrdersService {
         order.paymentStatus = PaymentStatus.FAILED;
       }
 
+      if (order.paymentStatus !== PaymentStatus.REFUND_PENDING) {
+        await this.couponsService.updateUsageStatus(
+          manager,
+          order.id,
+          CouponUsageStatus.RELEASED,
+        );
+      }
+
       return manager.getRepository(Order).save(order);
     });
   }
@@ -927,6 +1063,14 @@ export class OrdersService {
 
       order.status = OrderStatus.DELIVERED;
       order.deliveredAt = new Date();
+
+      if (order.paymentMethod === PaymentMethod.COD) {
+        await this.couponsService.updateUsageStatus(
+          manager,
+          order.id,
+          CouponUsageStatus.REDEEMED,
+        );
+      }
 
       return manager.getRepository(Order).save(order);
     });
@@ -1049,6 +1193,11 @@ export class OrdersService {
           order.cancelledAt = new Date();
         }
         order.reservationExpiresAt = null;
+        await this.couponsService.updateUsageStatus(
+          manager,
+          order.id,
+          CouponUsageStatus.RELEASED,
+        );
         await manager.getRepository(Order).save(order);
         return true;
       });

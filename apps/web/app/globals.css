@@ -155,6 +155,12 @@ body {
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
 }
 
+/* Keep navigation in the shared admin layout, including during hot reloads
+   when a page may still contain its previous sidebar. */
+[data-admin-content] aside:has(> nav) {
+  display: none !important;
+}
+
 @layer base {
   a {
     color: inherit;

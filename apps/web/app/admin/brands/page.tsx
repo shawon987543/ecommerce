@@ -1,27 +1,15 @@
 "use client";
+
+import { AdminProfileMenu } from "@/components/admin/admin-profile-menu";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  LayoutDashboard,
-  BarChart3,
-  ShoppingCart,
-  Package,
-  Users,
-  FileText,
-  Store,
-  Settings,
-  HelpCircle,
   Search,
   Bell,
-  ChevronDown,
-  Menu,
   Plus,
   Pencil,
   Trash2,
   Tag,
-  Zap,
-  MessageSquare,
 } from "lucide-react";
 import { UserRole } from "@packages/shared";
 
@@ -104,37 +92,10 @@ function formatDate(value: string) {
   });
 }
 
-function SidebarLink({
-  href,
-  icon: Icon,
-  children,
-  active = false,
-}: {
-  href: string;
-  icon: React.ElementType;
-  children: React.ReactNode;
-  active?: boolean;
-}) {
-  return (
-    <Link
-      href={href}
-      className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm ${
-        active
-          ? "bg-[#171717] font-medium text-emerald-400"
-          : "text-[#a1a1aa] hover:bg-[#171717] hover:text-white"
-      }`}
-    >
-      <Icon className="size-4 shrink-0" />
-      <span>{children}</span>
-    </Link>
-  );
-}
-
 export default function AdminBrandsPage() {
   const router = useRouter();
 
   const [authorized, setAuthorized] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [brands, setBrands] = useState<Brand[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -459,112 +420,10 @@ export default function AdminBrandsPage() {
   return (
     <div className="min-h-screen bg-muted/30 text-foreground">
       <div className="flex min-h-screen">
-        {sidebarOpen && (
-          <button
-            aria-label="Close navigation"
-            className="fixed inset-0 z-30 bg-black/40 lg:hidden"
-            onClick={() => setSidebarOpen(false)}
-          />
-        )}
-
-        <aside
-          className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-[#202124] bg-[#090a0b] text-white transition-transform lg:static lg:translate-x-0 ${
-            sidebarOpen ? "translate-x-0" : "-translate-x-full"
-          }`}
-        >
-          <div className="flex h-16 items-center gap-3 border-b border-[#202124] px-5">
-            <div className="flex size-9 items-center justify-center rounded-xl bg-emerald-600 text-white">
-              <Zap className="size-5" />
-            </div>
-            <Link href="/" className="leading-tight">
-              <span className="block text-sm font-semibold">Voltique</span>
-              <span className="mt-0.5 block text-[10px] font-medium uppercase tracking-[0.16em] text-zinc-500">
-                Dashboard
-              </span>
-            </Link>
-          </div>
-
-          <div className="flex-1 space-y-6 overflow-y-auto p-4">
-            <div>
-              <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
-                Overview
-              </p>
-              <div className="space-y-1">
-                <SidebarLink href="/admin" icon={LayoutDashboard}>
-                  Dashboard
-                </SidebarLink>
-                <SidebarLink href="/admin/analytics" icon={BarChart3}>
-                  Analytics
-                </SidebarLink>
-              </div>
-            </div>
-
-            <div>
-              <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
-                Commerce
-              </p>
-              <div className="space-y-1">
-                <SidebarLink href="/admin/orders" icon={ShoppingCart}>
-                  Orders
-                </SidebarLink>
-                <SidebarLink href="/admin/products" icon={Package}>
-                  Products
-                </SidebarLink>
-                <SidebarLink href="/admin/customers" icon={Users}>
-                  Customers
-                </SidebarLink>
-                <SidebarLink href="/admin/brands" icon={Tag} active>
-                  Brands
-                </SidebarLink>
-                <SidebarLink href="/admin/reviews" icon={MessageSquare}>
-                  Reviews
-                </SidebarLink>
-                <SidebarLink href="/admin/categories" icon={FileText}>
-                  Categories
-                </SidebarLink>
-                <SidebarLink href="/admin/store" icon={Store}>
-                  Store operations
-                </SidebarLink>
-              </div>
-            </div>
-
-            <div>
-              <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
-                System
-              </p>
-              <div className="space-y-1">
-                <SidebarLink href="/admin/settings" icon={Settings}>
-                  Settings
-                </SidebarLink>
-                <SidebarLink href="/admin/help" icon={HelpCircle}>
-                  Help & Support
-                </SidebarLink>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 border-t border-[#202124] p-4">
-            <div className="flex size-9 items-center justify-center rounded-full bg-emerald-700 text-xs font-semibold">
-              AD
-            </div>
-            <div>
-              <p className="text-sm font-medium">Administrator</p>
-              <p className="text-xs text-zinc-500">Admin</p>
-            </div>
-          </div>
-        </aside>
 
         <div className="min-w-0 flex-1">
           <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b bg-[#f8fafb] px-4 sm:px-6">
             <div className="flex min-w-0 flex-1 items-center gap-3">
-              <Button
-                variant="ghost"
-                size="icon"
-                className="lg:hidden"
-                onClick={() => setSidebarOpen(true)}
-              >
-                <Menu className="size-5" />
-              </Button>
               <div className="relative hidden w-full max-w-xs sm:block">
                 <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <input
@@ -581,16 +440,7 @@ export default function AdminBrandsPage() {
               <Button variant="ghost" size="icon" aria-label="Notifications">
                 <Bell className="size-4" />
               </Button>
-              <div className="flex items-center gap-2 border-l pl-3">
-                <div className="flex size-8 items-center justify-center rounded-full bg-emerald-100 text-xs font-semibold text-emerald-800">
-                  AD
-                </div>
-                <div className="hidden sm:block">
-                  <p className="text-sm font-medium">Administrator</p>
-                  <p className="text-xs text-muted-foreground">Admin</p>
-                </div>
-                <ChevronDown className="hidden size-4 text-muted-foreground sm:block" />
-              </div>
+              <AdminProfileMenu />
             </div>
           </header>
 

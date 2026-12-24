@@ -1,4 +1,6 @@
 "use client";
+
+import { AdminProfileMenu } from "@/components/admin/admin-profile-menu";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -733,6 +735,7 @@ export default function EditProductPage() {
 
   return (
     <main className="min-h-screen bg-muted/30 px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mb-4 flex justify-end"><AdminProfileMenu /></div>
       <div className="mx-auto max-w-5xl space-y-6">
         <div>
           <Link

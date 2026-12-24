@@ -3,7 +3,10 @@ import {
   IsArray,
   IsEnum,
   IsInt,
+  IsOptional,
+  IsString,
   IsUUID,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -21,6 +24,11 @@ export class CreateOrderItemDto {
 }
 
 export class CreateOrderDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  couponCode?: string;
+
   @IsUUID()
   idempotencyKey: string;
 

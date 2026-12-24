@@ -101,11 +101,23 @@ export class Order {
   @Column({ type: 'numeric', precision: 12, scale: 2, default: 0 })
   shippingCost: string;
 
+  @Column({ type: 'numeric', precision: 12, scale: 2, default: 0 })
+  discountAmount: string;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  couponCode: string | null;
+
   @Column({ type: 'numeric', precision: 12, scale: 2 })
   total: string;
 
   @Column({ type: 'timestamptz', nullable: true })
   reservationExpiresAt: Date | null;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  paymentGatewaySessionKey: string | null;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  paymentGatewayUrl: string | null;
 
   @Column({ type: 'timestamptz', nullable: true })
   paidAt: Date | null;

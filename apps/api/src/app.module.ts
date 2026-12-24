@@ -12,6 +12,7 @@ import { OrdersModule } from './orders/orders.module.js';
 import { ScheduleModule } from '@nestjs/schedule';
 import { CartModule } from './cart/cart.module.js';
 import { WishlistModule } from './wishlist/wishlist.module.js';
+import { CouponsModule } from './coupons/coupons.module.js';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { WishlistModule } from './wishlist/wishlist.module.js';
     OrdersModule,
     CartModule,
     WishlistModule,
+    CouponsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

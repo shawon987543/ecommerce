@@ -1,21 +1,14 @@
 "use client";
+
+import { AdminProfileMenu } from "@/components/admin/admin-profile-menu";
 import {
   useCallback,
   useEffect,
   useState,
-  type ElementType,
   type FormEvent,
 } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  LayoutDashboard,
-  ShoppingCart,
-  Boxes,
-  Package,
-  Users,
-  FileText,
-  Store,
   RefreshCw,
 } from "lucide-react";
 import { UserRole } from "@packages/shared";
@@ -149,32 +142,6 @@ function StatusBadge({ status }: { status: string }) {
     >
       {status.replaceAll("_", " ")}
     </span>
-  );
-}
-
-function SidebarItem({
-  icon: Icon,
-  children,
-  href,
-  active = false,
-}: {
-  icon: ElementType;
-  children: React.ReactNode;
-  href: string;
-  active?: boolean;
-}) {
-  return (
-    <Link
-      href={href}
-      className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm ${
-        active
-          ? "bg-[#171717] font-medium text-emerald-400"
-          : "text-[#a1a1aa] hover:bg-[#171717] hover:text-white"
-      }`}
-    >
-      <Icon className="size-4 shrink-0" />
-      <span>{children}</span>
-    </Link>
   );
 }
 
@@ -425,80 +392,13 @@ export default function AdminOrdersPage() {
   return (
     <div className="min-h-screen bg-[#f8fafb] text-foreground">
       <div className="flex min-h-screen">
-        <aside className="hidden w-64 shrink-0 flex-col bg-[#101113] text-white lg:flex">
-          <div className="flex h-16 items-center gap-3 border-b border-[#202124] px-5">
-            <span className="flex size-9 items-center justify-center rounded-lg bg-emerald-500 font-bold text-black">
-              V
-            </span>
-            <div>
-              <p className="text-sm font-semibold">Voltique</p>
-              <p className="text-[10px] uppercase tracking-widest text-zinc-500">
-                Dashboard
-              </p>
-            </div>
-          </div>
-
-          <nav className="flex-1 space-y-6 overflow-y-auto p-4">
-            <section>
-              <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
-                Overview
-              </p>
-              <div className="space-y-1">
-                <SidebarItem icon={LayoutDashboard} href="/admin">
-                  Dashboard
-                </SidebarItem>
-              </div>
-            </section>
-
-            <section>
-              <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
-                Commerce
-              </p>
-              <div className="space-y-1">
-                <SidebarItem icon={ShoppingCart} href="/admin/orders" active>
-                  Orders
-                </SidebarItem>
-                <SidebarItem icon={Boxes} href="/admin/inventory">
-                  Inventory
-                </SidebarItem>
-                <SidebarItem icon={Package} href="/admin/products">
-                  Products
-                </SidebarItem>
-                <SidebarItem icon={Users} href="/admin/customers">
-                  Customers
-                </SidebarItem>
-                <SidebarItem icon={FileText} href="/admin/reviews">
-                  Reviews
-                </SidebarItem>
-              </div>
-            </section>
-
-            <section>
-              <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
-                Store
-              </p>
-              <div className="space-y-1">
-                <SidebarItem icon={Store} href="/">
-                  View storefront
-                </SidebarItem>
-              </div>
-            </section>
-          </nav>
-
-          <div className="border-t border-[#202124] p-4 text-sm">
-            Administrator
-            <p className="text-xs text-zinc-500">Admin</p>
-          </div>
-        </aside>
 
         <div className="min-w-0 flex-1">
           <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b bg-white px-4 sm:px-6">
             <span className="text-sm text-muted-foreground">
               Dashboard / Commerce / Orders
             </span>
-            <span className="flex size-8 items-center justify-center rounded-full bg-emerald-100 text-xs font-semibold text-emerald-800">
-              AD
-            </span>
+            <AdminProfileMenu />
           </header>
 
           <main className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6">

@@ -1,32 +1,19 @@
 "use client";
+
+import { AdminProfileMenu } from "@/components/admin/admin-profile-menu";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  BarChart3,
   Bell,
-  ChevronDown,
-  HelpCircle,
-  LayoutDashboard,
-  Menu,
-  MessageSquare,
-  Package,
   RefreshCw,
   Search,
-  Settings,
-  ShoppingCart,
-  Store,
-  Tag,
   Trash2,
-  Users,
-  X,
-  Zap,
   Check,
   XCircle,
 } from "lucide-react";
 
 import { UserRole } from "@packages/shared";
-import { clearAuthSession, getAuthSessionUser } from "../../../lib/api";
+import { getAuthSessionUser } from "../../../lib/api";
 import {
   deleteAdminProductReview,
   getAdminProductReviews,
@@ -66,32 +53,6 @@ import {
 type ReviewFilter = "ALL" | ProductReviewStatus;
 
 const PAGE_SIZE = 10;
-
-function SidebarLink({
-  href,
-  icon: Icon,
-  children,
-  active = false,
-}: {
-  href: string;
-  icon: React.ElementType;
-  children: React.ReactNode;
-  active?: boolean;
-}) {
-  return (
-    <Link
-      href={href}
-      className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors ${
-        active
-          ? "bg-white/10 text-white"
-          : "text-slate-400 hover:bg-white/5 hover:text-white"
-      }`}
-    >
-      <Icon className="h-4 w-4 shrink-0" />
-      <span>{children}</span>
-    </Link>
-  );
-}
 
 function RatingStars({ rating }: { rating: number }) {
   return (
@@ -258,85 +219,12 @@ export default function AdminReviewsPage() {
     setSearch("");
   }
 
-  function handleLogout() {
-    clearAuthSession();
-    router.replace("/login");
-  }
-
   return (
     <div className="min-h-screen bg-slate-50">
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col bg-slate-950 lg:flex">
-        <div className="flex h-16 items-center gap-2 border-b border-white/10 px-6">
-          <Zap className="h-6 w-6 text-amber-400" />
-          <span className="text-xl font-bold text-white">Voltique</span>
-          <Badge className="ml-auto bg-white/10 text-slate-300">Admin</Badge>
-        </div>
 
-        <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-5">
-          <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Overview
-          </p>
-
-          <SidebarLink href="/admin" icon={LayoutDashboard}>
-            Dashboard
-          </SidebarLink>
-          <SidebarLink href="/admin/analytics" icon={BarChart3}>
-            Analytics
-          </SidebarLink>
-
-          <p className="mb-3 mt-7 px-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Commerce
-          </p>
-
-          <SidebarLink href="/admin/orders" icon={ShoppingCart}>
-            Orders
-          </SidebarLink>
-          <SidebarLink href="/admin/products" icon={Package}>
-            Products
-          </SidebarLink>
-          <SidebarLink href="/admin/categories" icon={Tag}>
-            Categories
-          </SidebarLink>
-          <SidebarLink href="/admin/brands" icon={Store}>
-            Brands
-          </SidebarLink>
-          <SidebarLink href="/admin/reviews" icon={MessageSquare} active>
-            Reviews
-          </SidebarLink>
-
-          <p className="mb-3 mt-7 px-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Management
-          </p>
-
-          <SidebarLink href="/admin/users" icon={Users}>
-            Users
-          </SidebarLink>
-          <SidebarLink href="/admin/settings" icon={Settings}>
-            Settings
-          </SidebarLink>
-          <SidebarLink href="/admin/help" icon={HelpCircle}>
-            Help & Support
-          </SidebarLink>
-        </nav>
-
-        <div className="border-t border-white/10 p-4">
-          <Button
-            variant="ghost"
-            className="w-full justify-start text-slate-400 hover:text-white"
-            onClick={handleLogout}
-          >
-            <X className="mr-2 h-4 w-4" />
-            Sign out
-          </Button>
-        </div>
-      </aside>
-
-      <main className="lg:pl-64">
+      <main>
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b bg-white px-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
-            <Button variant="ghost" size="icon" className="lg:hidden">
-              <Menu className="h-5 w-5" />
-            </Button>
 
             <div>
               <h1 className="text-lg font-semibold text-slate-900">
@@ -365,13 +253,7 @@ export default function AdminReviewsPage() {
               <Bell className="h-5 w-5" />
             </Button>
 
-            <div className="hidden items-center gap-2 sm:flex">
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white">
-                A
-              </div>
-              <span className="text-sm font-medium">Admin</span>
-              <ChevronDown className="h-4 w-4 text-slate-400" />
-            </div>
+            <AdminProfileMenu />
           </div>
         </header>
 
