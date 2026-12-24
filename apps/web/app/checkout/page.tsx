@@ -35,6 +35,16 @@ type CreatedOrder = {
   total: string;
 };
 
+type CouponValidation = {
+  valid: boolean;
+  code: string;
+  type: "PERCENTAGE" | "FIXED_AMOUNT";
+  value: string | number;
+  subtotal: string | number;
+  discountAmount: string | number;
+  payableAmount: string | number;
+};
+
 const CHECKOUT_KEY_PREFIX = "voltique:checkout-idempotency:";
 
 async function readError(response: Response): Promise<string> {
@@ -58,10 +68,12 @@ function getCheckoutKey(
   addressId: string,
   items: CartItem[],
   paymentMethod: "COD" | "ONLINE",
+  couponCode: string,
 ): { storageKey: string; idempotencyKey: string } {
   const payload = {
     addressId,
     paymentMethod,
+    couponCode: couponCode.trim().toUpperCase() || null,
     items: items
       .map((item) => ({
         variantId: item.variantId,
@@ -90,6 +102,12 @@ export default function CheckoutPage() {
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"COD" | "ONLINE">("COD");
+  const [couponCode, setCouponCode] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<CouponValidation | null>(
+    null,
+  );
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [couponError, setCouponError] = useState("");
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -159,6 +177,60 @@ export default function CheckoutPage() {
     void loadCheckout();
   }, [loadCheckout, router]);
 
+  async function handleApplyCoupon() {
+    const code = couponCode.trim().toUpperCase();
+
+    if (!code) {
+      setCouponError("Please enter a coupon code.");
+      return;
+    }
+
+    setCouponLoading(true);
+    setCouponError("");
+    setAppliedCoupon(null);
+
+    try {
+      const currentItems = getCart();
+      const currentSubtotal = getCartSubtotal(currentItems);
+
+      const response = await apiFetch("/coupons/validate", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          code,
+          subtotal: currentSubtotal,
+        }),
+      });
+
+      if (response.status === 401) {
+        clearAuthSession();
+        router.replace("/login");
+        return;
+      }
+
+      if (!response.ok) {
+        throw new Error(await readError(response));
+      }
+
+      const result: CouponValidation = await response.json();
+
+      if (!result.valid) {
+        throw new Error("This coupon is not valid.");
+      }
+
+      setCouponCode(code);
+      setAppliedCoupon(result);
+    } catch (err) {
+      setCouponError(
+        err instanceof Error ? err.message : "Unable to validate coupon.",
+      );
+    } finally {
+      setCouponLoading(false);
+    }
+  }
+
   async function handleCheckout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -193,10 +265,13 @@ export default function CheckoutPage() {
     setError("");
 
     try {
+      const normalizedCouponCode = appliedCoupon?.code ?? "";
+
       const { storageKey, idempotencyKey } = getCheckoutKey(
         selectedAddressId,
         currentItems,
         paymentMethod,
+        normalizedCouponCode,
       );
 
       const response = await apiFetch("/orders", {
@@ -208,6 +283,7 @@ export default function CheckoutPage() {
           idempotencyKey,
           addressId: selectedAddressId,
           paymentMethod,
+          couponCode: normalizedCouponCode || undefined,
           items: currentItems.map((item) => ({
             variantId: item.variantId,
             quantity: item.quantity,
@@ -237,7 +313,8 @@ export default function CheckoutPage() {
           throw new Error(await readError(paymentResponse));
         }
 
-        const payment: { gatewayPageUrl?: string } = await paymentResponse.json();
+        const payment: { gatewayPageUrl?: string } =
+          await paymentResponse.json();
         if (!payment.gatewayPageUrl) {
           throw new Error("The payment gateway did not return a checkout URL.");
         }
@@ -422,7 +499,9 @@ export default function CheckoutPage() {
                 <h2 className="text-lg font-semibold">Payment method</h2>
 
                 <div className="mt-4 space-y-3">
-                  <label className={`flex cursor-pointer gap-3 rounded-xl border p-4 ${paymentMethod === "COD" ? "border-emerald-500 bg-emerald-50" : "border-slate-200"}`}>
+                  <label
+                    className={`flex cursor-pointer gap-3 rounded-xl border p-4 ${paymentMethod === "COD" ? "border-emerald-500 bg-emerald-50" : "border-slate-200"}`}
+                  >
                     <input
                       type="radio"
                       name="paymentMethod"
@@ -432,12 +511,18 @@ export default function CheckoutPage() {
                       className="mt-1 size-4 accent-emerald-600"
                     />
                     <span>
-                      <span className="block font-semibold">Cash on Delivery (COD)</span>
-                      <span className="mt-1 block text-sm text-slate-600">Pay when your order is delivered.</span>
+                      <span className="block font-semibold">
+                        Cash on Delivery (COD)
+                      </span>
+                      <span className="mt-1 block text-sm text-slate-600">
+                        Pay when your order is delivered.
+                      </span>
                     </span>
                   </label>
 
-                  <label className={`flex cursor-pointer gap-3 rounded-xl border p-4 ${paymentMethod === "ONLINE" ? "border-blue-500 bg-blue-50" : "border-slate-200"}`}>
+                  <label
+                    className={`flex cursor-pointer gap-3 rounded-xl border p-4 ${paymentMethod === "ONLINE" ? "border-blue-500 bg-blue-50" : "border-slate-200"}`}
+                  >
                     <input
                       type="radio"
                       name="paymentMethod"
@@ -447,8 +532,12 @@ export default function CheckoutPage() {
                       className="mt-1 size-4 accent-blue-600"
                     />
                     <span>
-                      <span className="block font-semibold">Online Payment</span>
-                      <span className="mt-1 block text-sm text-slate-600">Pay securely through SSLCOMMERZ.</span>
+                      <span className="block font-semibold">
+                        Online Payment
+                      </span>
+                      <span className="mt-1 block text-sm text-slate-600">
+                        Pay securely through SSLCOMMERZ.
+                      </span>
                     </span>
                   </label>
                 </div>
@@ -511,14 +600,74 @@ export default function CheckoutPage() {
                   <span>Shipping</span>
                   <span>BDT 0.00</span>
                 </div>
+
+                <div className="space-y-3">
+                  <h3 className="text-sm font-semibold">Have a coupon?</h3>
+
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={couponCode}
+                      onChange={(event) => {
+                        setCouponCode(event.target.value.toUpperCase());
+                        setAppliedCoupon(null);
+                        setCouponError("");
+                      }}
+                      placeholder="Enter coupon code"
+                      disabled={couponLoading || submitting}
+                      className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase outline-none focus:border-blue-500"
+                    />
+
+                    <button
+                      type="button"
+                      onClick={handleApplyCoupon}
+                      disabled={
+                        couponLoading || submitting || !couponCode.trim()
+                      }
+                      className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                    >
+                      {couponLoading ? "Checking..." : "Apply"}
+                    </button>
+                  </div>
+
+                  {couponError && (
+                    <p role="alert" className="text-xs text-red-600">
+                      {couponError}
+                    </p>
+                  )}
+
+                  {appliedCoupon && (
+                    <div className="flex items-center justify-between text-sm text-emerald-700">
+                      <span>{appliedCoupon.code} applied</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAppliedCoupon(null);
+                          setCouponCode("");
+                          setCouponError("");
+                        }}
+                        className="font-semibold underline"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="my-5 border-t border-slate-200" />
 
+              {appliedCoupon && (
+                <div className="mb-3 flex justify-between text-sm text-emerald-700">
+                  <span>Discount ({appliedCoupon.code})</span>
+                  <span>-{formatPrice(appliedCoupon.discountAmount)}</span>
+                </div>
+              )}
+
               <div className="flex items-center justify-between">
                 <span className="font-semibold">Total</span>
                 <span className="text-xl font-bold">
-                  {formatPrice(subtotal)}
+                  {formatPrice(appliedCoupon?.payableAmount ?? subtotal)}
                 </span>
               </div>
 

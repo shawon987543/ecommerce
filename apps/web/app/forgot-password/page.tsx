@@ -83,6 +83,18 @@ export default function ForgotPasswordPage() {
 
       <section className={styles.authSection}>
         <div className={styles.authCard}>
+          <aside className={styles.infoPanel}>
+            <Link href="/login" className={styles.homeLink}>
+              ← Back to sign in
+            </Link>
+            <div>
+              <span className={styles.infoMark}>V</span>
+              <h2>Let&apos;s get you back.</h2>
+              <p>We&apos;ll help you securely reset your password and return to shopping.</p>
+            </div>
+            <p className={styles.infoFoot}>Your Voltique account, right where you left it.</p>
+          </aside>
+          <div className={styles.formPanel}>
           {!success ? (
             <>
               <div className={styles.panelHeading}>
@@ -152,6 +164,7 @@ export default function ForgotPasswordPage() {
               </p>
             </div>
           )}
+          </div>
         </div>
       </section>
 

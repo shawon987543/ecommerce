@@ -4,13 +4,37 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  BarChart3, Boxes, Calendar, CreditCard, FileText, Folder, HelpCircle,
-  LayoutDashboard, Mail, Menu, MessageSquare, Package, Settings,
-  ShieldCheck, ShoppingCart, Store, Tag, Users, X, Zap,
+  BarChart3,
+  Boxes,
+  Calendar,
+  ChevronDown,
+  CreditCard,
+  FileText,
+  Folder,
+  HelpCircle,
+  LayoutDashboard,
+  Mail,
+  Menu,
+  MessageSquare,
+  Package,
+  Settings,
+  ShieldCheck,
+  ShoppingCart,
+  Store,
+  Tag,
+  Ticket,
+  Users,
+  X,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 
-type NavigationItem = { label: string; icon: LucideIcon; href?: string };
+type NavigationItem = {
+  label: string;
+  icon: LucideIcon;
+  href?: string;
+  children?: { label: string; href: string }[];
+};
 
 const groups: { title: string; items: NavigationItem[] }[] = [
   {
@@ -23,7 +47,11 @@ const groups: { title: string; items: NavigationItem[] }[] = [
       { label: "Project", icon: Folder },
       { label: "Finance", icon: CreditCard },
       { label: "HR", icon: Users },
-      { label: "Marketing", icon: Mail },
+      {
+        label: "Marketing",
+        icon: Mail,
+        children: [{ label: "Coupons", href: "/admin/coupons" }],
+      },
       { label: "Academy", icon: HelpCircle },
       { label: "Logistics", icon: Package },
       { label: "SaaS", icon: ShieldCheck },
@@ -64,6 +92,9 @@ const groups: { title: string; items: NavigationItem[] }[] = [
 export function AdminSidebar() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [marketingOpen, setMarketingOpen] = useState(
+    pathname.startsWith("/admin/coupons"),
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -109,7 +140,9 @@ export function AdminSidebar() {
           </span>
           <div>
             <p className="text-sm font-semibold">Voltique</p>
-            <p className="text-[10px] uppercase tracking-widest text-zinc-400">Dashboard</p>
+            <p className="text-[10px] uppercase tracking-widest text-zinc-400">
+              Dashboard
+            </p>
           </div>
           <button
             type="button"
@@ -120,19 +153,79 @@ export function AdminSidebar() {
             <X className="size-5" />
           </button>
         </div>
-        <nav aria-label="Admin navigation" className="flex-1 space-y-6 overflow-y-auto p-4">
+        <nav
+          aria-label="Admin navigation"
+          className="flex-1 space-y-6 overflow-y-auto p-4"
+        >
           {groups.map((group) => (
             <section key={group.title}>
               <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
                 {group.title}
               </p>
               <div className="space-y-1">
-                {group.items.map(({ label, icon: Icon, href }) => {
-                  const active = !!href && (pathname === href || pathname.startsWith(`${href}/`));
-                  const content = <><Icon className="size-4 shrink-0" />{label}</>;
+                {group.items.map(({ label, icon: Icon, href, children }) => {
+                  const active =
+                    !!href &&
+                    (pathname === href || pathname.startsWith(`${href}/`));
                   const style = `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${
                     active ? "bg-white/10 text-emerald-400" : "text-zinc-400"
                   }`;
+                  if (children) {
+                    const childActive = children.some(
+                      (child) =>
+                        pathname === child.href ||
+                        pathname.startsWith(`${child.href}/`),
+                    );
+                    return (
+                      <div key={label}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMarketingOpen((previous) => !previous)
+                          }
+                          aria-expanded={marketingOpen}
+                          className={`${style} w-full justify-between hover:bg-white/10 hover:text-white ${childActive ? "text-emerald-400" : ""}`}
+                        >
+                          <span className="flex items-center gap-3">
+                            <Icon className="size-4 shrink-0" />
+                            {label}
+                          </span>
+                          <ChevronDown
+                            className={`size-4 transition-transform ${marketingOpen ? "rotate-180" : ""}`}
+                          />
+                        </button>
+                        {marketingOpen && (
+                          <div className="ml-5 mt-1 space-y-1 border-l border-[#303236] pl-3">
+                            {children.map((child) => {
+                              const childIsActive =
+                                pathname === child.href ||
+                                pathname.startsWith(`${child.href}/`);
+                              return (
+                                <Link
+                                  key={child.href}
+                                  href={child.href}
+                                  onClick={() => setOpen(false)}
+                                  aria-current={
+                                    childIsActive ? "page" : undefined
+                                  }
+                                  className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm ${childIsActive ? "bg-white/10 text-emerald-400" : "text-zinc-400 hover:bg-white/10 hover:text-white"}`}
+                                >
+                                  <Ticket className="size-4" />
+                                  {child.label}
+                                </Link>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+                  const content = (
+                    <>
+                      <Icon className="size-4 shrink-0" />
+                      {label}
+                    </>
+                  );
                   return href ? (
                     <Link
                       key={label}
@@ -144,7 +237,9 @@ export function AdminSidebar() {
                       {content}
                     </Link>
                   ) : (
-                    <span key={label} aria-disabled="true" className={style}>{content}</span>
+                    <span key={label} aria-disabled="true" className={style}>
+                      {content}
+                    </span>
                   );
                 })}
               </div>
@@ -152,7 +247,9 @@ export function AdminSidebar() {
           ))}
         </nav>
         <div className="flex shrink-0 items-center gap-3 border-t border-[#202124] p-4">
-          <span className="flex size-9 items-center justify-center rounded-full bg-emerald-700 text-xs font-semibold">AD</span>
+          <span className="flex size-9 items-center justify-center rounded-full bg-emerald-700 text-xs font-semibold">
+            AD
+          </span>
           <div>
             <p className="text-sm font-medium">Administrator</p>
             <p className="text-xs text-zinc-500">Admin</p>

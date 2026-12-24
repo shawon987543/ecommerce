@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch, clearAuthSession } from "@/lib/api";
+import { StoreHeader } from "@/components/storefront/store-header";
 
 type OrderItem = {
   id: string;
@@ -92,32 +93,32 @@ function statusClass(status: string): string {
     case "DELIVERED":
     case "PAID":
     case "RESTOCKED":
-      return "bg-emerald-100 text-emerald-800";
+      return "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200";
     case "PROCESSING":
     case "SHIPPED":
     case "APPROVED":
     case "INSPECTED":
     case "REFUND_PENDING":
-      return "bg-blue-100 text-blue-800";
+      return "bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200";
     case "PENDING_PAYMENT":
     case "PENDING":
     case "REQUESTED":
-      return "bg-amber-100 text-amber-800";
+      return "bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200";
     case "CANCELLED":
     case "EXPIRED":
     case "FAILED":
     case "REJECTED":
     case "CLOSED":
-      return "bg-red-100 text-red-800";
+      return "bg-red-50 text-red-700 ring-1 ring-inset ring-red-200";
     default:
-      return "bg-gray-100 text-gray-700";
+      return "bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-200";
   }
 }
 
 function StatusBadge({ status }: { status: string }) {
   return (
     <span
-      className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${statusClass(status)}`}
+      className={`inline-flex rounded-full px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide ${statusClass(status)}`}
     >
       {status.replaceAll("_", " ")}
     </span>
@@ -337,43 +338,16 @@ export default function CustomerOrdersPage() {
   }
 
   return (
-    <main className="min-h-screen bg-background text-foreground">
-      <header className="border-b">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
-          <Link href="/" className="text-2xl font-bold tracking-tight">
-            voltique<span className="text-muted-foreground">.</span>
-          </Link>
+    <main className="min-h-screen bg-slate-50 text-slate-950">
+      <StoreHeader />
 
-          <nav className="flex items-center gap-5 text-sm">
-            <Link
-              href="/"
-              className="text-muted-foreground hover:text-foreground"
-            >
-              Home
-            </Link>
-            <Link
-              href="/account"
-              className="text-muted-foreground hover:text-foreground"
-            >
-              My Account
-            </Link>
-            <Link
-              href="/account/addresses"
-              className="text-muted-foreground hover:text-foreground"
-            >
-              Addresses
-            </Link>
-          </nav>
-        </div>
-      </header>
-
-      <section className="mx-auto max-w-7xl px-6 py-10">
-        <div className="mb-8">
-          <p className="mb-2 text-sm font-medium uppercase tracking-widest text-muted-foreground">
+      <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
+        <div className="mb-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+          <p className="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-blue-600">
             Customer account
           </p>
-          <h1 className="text-3xl font-semibold tracking-tight">My Orders</h1>
-          <p className="mt-2 text-muted-foreground">
+          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">My Orders</h1>
+          <p className="mt-2 text-slate-500">
             Track orders, cancel eligible purchases and manage product returns.
           </p>
         </div>
@@ -381,7 +355,7 @@ export default function CustomerOrdersPage() {
         {error && (
           <div
             role="alert"
-            className="mb-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+            className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
           >
             {error}
           </div>
@@ -390,7 +364,7 @@ export default function CustomerOrdersPage() {
         {warning && (
           <div
             role="status"
-            className="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+            className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
           >
             {warning}
           </div>
@@ -399,27 +373,27 @@ export default function CustomerOrdersPage() {
         {success && (
           <div
             role="status"
-            className="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+            className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-4 text-sm text-emerald-800"
           >
             {success}
           </div>
         )}
 
         {loading ? (
-          <div className="rounded-xl border p-8 text-sm text-muted-foreground">
+          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-sm text-slate-500 shadow-sm">
             Loading your orders...
           </div>
         ) : (
           <div className="space-y-6">
             {orders.length === 0 ? (
-              <div className="rounded-xl border px-6 py-16 text-center">
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center shadow-sm">
                 <h2 className="text-lg font-semibold">No orders yet</h2>
                 <p className="mt-2 text-sm text-muted-foreground">
                   Your purchases will appear here.
                 </p>
                 <Link
                   href="/products"
-                  className="mt-5 inline-flex rounded-lg bg-foreground px-5 py-2.5 text-sm font-medium text-background"
+                  className="mt-5 inline-flex rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
                 >
                   Browse products
                 </Link>
@@ -428,11 +402,11 @@ export default function CustomerOrdersPage() {
               orders.map((order) => (
                 <article
                   key={order.id}
-                  className="overflow-hidden rounded-xl border bg-card"
+                  className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-shadow hover:shadow-md"
                 >
-                  <div className="flex flex-col gap-4 border-b p-5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-col gap-4 border-b border-slate-100 bg-[#f8faff] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
                     <div>
-                      <p className="text-xs uppercase tracking-wider text-muted-foreground">
+                      <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">
                         Order number
                       </p>
                       <h2 className="mt-1 font-semibold">
@@ -449,7 +423,7 @@ export default function CustomerOrdersPage() {
                     </div>
                   </div>
 
-                  <div className="space-y-4 p-5">
+                  <div className="space-y-4 p-5 sm:p-6">
                     {order.items?.map((item) => (
                       <div
                         key={item.id}
@@ -485,8 +459,8 @@ export default function CustomerOrdersPage() {
                     ))}
                   </div>
 
-                  <div className="flex flex-col gap-4 border-t bg-muted/30 p-5 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="space-y-1 text-sm text-muted-foreground">
+                  <div className="flex flex-col gap-4 border-t border-slate-100 bg-slate-50 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+                    <div className="space-y-1 text-sm text-slate-500">
                       <p>
                         Payment:{" "}
                         <span className="font-medium text-foreground">
@@ -514,7 +488,7 @@ export default function CustomerOrdersPage() {
                         type="button"
                         onClick={() => void handleCancelOrder(order)}
                         disabled={busyOrderId === order.id}
-                        className="rounded-lg border border-red-300 px-4 py-2.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                          className="rounded-lg border border-red-200 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:opacity-50"
                       >
                         {busyOrderId === order.id
                           ? "Cancelling..."
@@ -528,7 +502,7 @@ export default function CustomerOrdersPage() {
 
             <section className="pt-8">
               <div className="mb-5">
-                <h2 className="text-2xl font-semibold tracking-tight">
+                <h2 className="text-2xl font-bold tracking-tight">
                   Return history
                 </h2>
                 <p className="mt-1 text-sm text-muted-foreground">
@@ -537,15 +511,15 @@ export default function CustomerOrdersPage() {
               </div>
 
               {returns.length === 0 ? (
-                <div className="rounded-xl border p-6 text-sm text-muted-foreground">
+                <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500 shadow-sm">
                   You have not submitted any return requests.
                 </div>
               ) : (
-                <div className="overflow-hidden rounded-xl border">
+                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                   {returns.map((request) => (
                     <div
                       key={request.id}
-                      className="flex flex-col gap-3 border-b p-5 last:border-0 sm:flex-row sm:items-center sm:justify-between"
+                      className="flex flex-col gap-3 border-b border-slate-100 p-5 last:border-0 sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div>
                         <p className="font-medium">
