@@ -348,7 +348,7 @@ export class OrdersService {
 
       subtotal = Number(subtotal.toFixed(2));
 
-      const shippingCost = 0;
+      const shippingCost = 120;
       const couponCode = dto.couponCode?.trim().toUpperCase() || null;
       const initialTotal = Number((subtotal + shippingCost).toFixed(2));
       const reservationExpiresAt =

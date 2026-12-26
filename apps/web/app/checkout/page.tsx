@@ -46,6 +46,7 @@ type CouponValidation = {
 };
 
 const CHECKOUT_KEY_PREFIX = "voltique:checkout-idempotency:";
+const SHIPPING_COST = 120;
 
 async function readError(response: Response): Promise<string> {
   const body = await response.json().catch(() => null);
@@ -598,7 +599,7 @@ export default function CheckoutPage() {
 
                 <div className="flex justify-between text-slate-600">
                   <span>Shipping</span>
-                  <span>BDT 0.00</span>
+                  <span>{formatPrice(SHIPPING_COST)}</span>
                 </div>
 
                 <div className="space-y-3">
@@ -667,7 +668,10 @@ export default function CheckoutPage() {
               <div className="flex items-center justify-between">
                 <span className="font-semibold">Total</span>
                 <span className="text-xl font-bold">
-                  {formatPrice(appliedCoupon?.payableAmount ?? subtotal)}
+                  {formatPrice(
+                    Number(appliedCoupon?.payableAmount ?? subtotal) +
+                      SHIPPING_COST,
+                  )}
                 </span>
               </div>
 
