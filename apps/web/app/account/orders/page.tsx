@@ -25,6 +25,8 @@ type Order = {
   paymentMethod: string;
   subtotal: string;
   shippingCost: string;
+  discountAmount: string;
+  couponCode: string | null;
   total: string;
   createdAt: string;
   paidAt: string | null;
@@ -70,6 +72,24 @@ async function readError(response: Response): Promise<string> {
   }
 
   return typeof message === "string" ? message : "Request failed.";
+}
+
+async function fetchOrderHistory(path: string): Promise<Response> {
+  try {
+    return await apiFetch(path);
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    // A development server may briefly be unavailable during a reload.
+    await new Promise((resolve) => window.setTimeout(resolve, 500));
+    try {
+      return await apiFetch(path);
+    } catch (retryError) {
+      if (retryError instanceof TypeError) {
+        throw new Error("Unable to connect to the store. Please try again.");
+      }
+      throw retryError;
+    }
+  }
 }
 
 function formatPrice(value: string | number): string {
@@ -148,12 +168,17 @@ export default function CustomerOrdersPage() {
     setError("");
 
     try {
-      const [ordersResponse, returnsResponse] = await Promise.all([
-        apiFetch("/orders/mine?page=1&limit=50"),
-        apiFetch("/orders/returns/mine?page=1&limit=50"),
+      const [ordersResult, returnsResult] = await Promise.allSettled([
+        fetchOrderHistory("/orders/mine?page=1&limit=50"),
+        fetchOrderHistory("/orders/returns/mine?page=1&limit=50"),
       ]);
 
-      if (ordersResponse.status === 401 || returnsResponse.status === 401) {
+      if (ordersResult.status === "rejected") throw ordersResult.reason;
+      const ordersResponse = ordersResult.value;
+      const returnsResponse =
+        returnsResult.status === "fulfilled" ? returnsResult.value : null;
+
+      if (ordersResponse.status === 401 || returnsResponse?.status === 401) {
         clearAuthSession();
         router.replace("/login");
         return;
@@ -163,17 +188,18 @@ export default function CustomerOrdersPage() {
         throw new Error(await readError(ordersResponse));
       }
 
-      if (!returnsResponse.ok) {
-        throw new Error(await readError(returnsResponse));
-      }
-
       const ordersPayload: PaginatedResponse<Order> =
         await ordersResponse.json();
-      const returnsPayload: PaginatedResponse<ReturnRequest> =
-        await returnsResponse.json();
-
       setOrders(ordersPayload.data ?? []);
-      setReturns(returnsPayload.data ?? []);
+      if (returnsResponse?.ok) {
+        const returnsPayload: PaginatedResponse<ReturnRequest> =
+          await returnsResponse.json();
+        setReturns(returnsPayload.data ?? []);
+      } else {
+        setWarning(
+          "Return history could not be loaded. Please refresh to try again.",
+        );
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Unable to load your orders.",
@@ -346,7 +372,9 @@ export default function CustomerOrdersPage() {
           <p className="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-blue-600">
             Customer account
           </p>
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">My Orders</h1>
+          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
+            My Orders
+          </h1>
           <p className="mt-2 text-slate-500">
             Track orders, cancel eligible purchases and manage product returns.
           </p>
@@ -459,7 +487,7 @@ export default function CustomerOrdersPage() {
                     ))}
                   </div>
 
-                  <div className="flex flex-col gap-4 border-t border-slate-100 bg-slate-50 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+                  <div className="flex flex-col gap-5 border-t border-slate-100 bg-slate-50 p-5 sm:flex-row sm:items-start sm:justify-between sm:p-6">
                     <div className="space-y-1 text-sm text-slate-500">
                       <p>
                         Payment:{" "}
@@ -467,12 +495,7 @@ export default function CustomerOrdersPage() {
                           {order.paymentMethod}
                         </span>
                       </p>
-                      <p>
-                        Total:{" "}
-                        <span className="text-base font-semibold text-foreground">
-                          {formatPrice(order.total)}
-                        </span>
-                      </p>
+                      <p>Coupon: {order.couponCode || "No coupon applied"}</p>
                       {order.shippedAt && (
                         <p>Shipped: {formatDate(order.shippedAt)}</p>
                       )}
@@ -481,20 +504,42 @@ export default function CustomerOrdersPage() {
                       )}
                     </div>
 
-                    {["PENDING_PAYMENT", "CONFIRMED", "PROCESSING"].includes(
-                      order.status,
-                    ) && (
-                      <button
-                        type="button"
-                        onClick={() => void handleCancelOrder(order)}
-                        disabled={busyOrderId === order.id}
+                    <div className="flex w-full flex-col items-end gap-4 sm:w-80">
+                      <dl className="w-full space-y-2 text-sm">
+                        <div className="flex justify-between gap-4">
+                          <dt className="text-slate-600">Subtotal</dt>
+                          <dd>{formatPrice(order.subtotal)}</dd>
+                        </div>
+                        <div className="flex justify-between gap-4">
+                          <dt className="text-slate-600">Discount</dt>
+                          <dd className="text-emerald-700">
+                            −{formatPrice(order.discountAmount ?? 0)}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-4">
+                          <dt className="text-slate-600">Shipping charge</dt>
+                          <dd>{formatPrice(order.shippingCost)}</dd>
+                        </div>
+                        <div className="flex justify-between gap-4 border-t border-slate-200 pt-2 text-base font-semibold">
+                          <dt>Total</dt>
+                          <dd>{formatPrice(order.total)}</dd>
+                        </div>
+                      </dl>
+                      {["PENDING_PAYMENT", "CONFIRMED", "PROCESSING"].includes(
+                        order.status,
+                      ) && (
+                        <button
+                          type="button"
+                          onClick={() => void handleCancelOrder(order)}
+                          disabled={busyOrderId === order.id}
                           className="rounded-lg border border-red-200 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:opacity-50"
-                      >
-                        {busyOrderId === order.id
-                          ? "Cancelling..."
-                          : "Cancel order"}
-                      </button>
-                    )}
+                        >
+                          {busyOrderId === order.id
+                            ? "Cancelling..."
+                            : "Cancel order"}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </article>
               ))

@@ -423,7 +423,6 @@ export class SslcommerzService {
     if (
       !transaction ||
       !transaction.status ||
-      !transaction.val_id ||
       transaction.tran_id !== transactionId
     ) {
       throw new BadGatewayException(
