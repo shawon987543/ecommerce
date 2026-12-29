@@ -30,6 +30,7 @@ export enum PaymentStatus {
   PAID = 'PAID',
   FAILED = 'FAILED',
   REFUND_PENDING = 'REFUND_PENDING',
+  PARTIALLY_REFUNDED = 'PARTIALLY_REFUNDED',
   REFUNDED = 'REFUNDED',
 }
 
@@ -59,7 +60,7 @@ export enum PaymentMethod {
 @Check(
   'CHK_order_paymentStatus',
   `"paymentStatus" IN (
-    'PENDING', 'PAID', 'FAILED', 'REFUND_PENDING', 'REFUNDED'
+    'PENDING', 'PAID', 'FAILED', 'REFUND_PENDING', 'PARTIALLY_REFUNDED', 'REFUNDED'
   )`,
 )
 @Check('CHK_order_paymentMethod', `"paymentMethod" IN ('COD', 'ONLINE')`)

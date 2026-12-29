@@ -25,10 +25,15 @@ import {
   PaymentStatus,
 } from './entities/order.entity.js';
 import { OrderItem } from './entities/order-item.entity.js';
+import { Refund, RefundStatus } from './entities/refund.entity.js';
+import { OrderStatusHistory } from './entities/order-status-history.entity.js';
 import {
   ReturnRequest,
   ReturnRequestStatus,
 } from './entities/return-request.entity.js';
+import { CreateRefundDto } from './dto/create-refund.dto.js';
+import { ProcessRefundDto } from './dto/process-refund.dto.js';
+import { FailRefundDto } from './dto/fail-refund.dto.js';
 import { CreateOrderDto } from './dto/create-order.dto.js';
 import { CreateReturnRequestDto } from './dto/create-return-request.dto.js';
 import { InspectReturnDto } from './dto/inspect-return.dto.js';
@@ -388,6 +393,13 @@ export class OrdersService {
       });
 
       const savedOrder = await orderRepository.save(order);
+      await manager.getRepository(OrderStatusHistory).insert({
+        orderId: savedOrder.id,
+        previousStatus: null,
+        newStatus: savedOrder.status,
+        changedBy: user.id,
+        note: 'Order created.',
+      });
 
       let discountAmount = 0;
       if (couponCode) {
@@ -575,7 +587,13 @@ export class OrdersService {
         await this.inventoryAlertsService.sync(manager, variant);
       }
 
-      order.status = OrderStatus.CONFIRMED;
+      await this.transitionOrderStatus(
+        manager,
+        order,
+        OrderStatus.CONFIRMED,
+        null,
+        'Online payment confirmed.',
+      );
       order.paymentStatus = PaymentStatus.PAID;
       order.paidAt = new Date();
       order.reservationExpiresAt = null;
@@ -672,7 +690,13 @@ export class OrdersService {
         await this.inventoryAlertsService.sync(manager, variant);
       }
 
-      order.status = OrderStatus.CANCELLED;
+      await this.transitionOrderStatus(
+        manager,
+        order,
+        OrderStatus.CANCELLED,
+        null,
+        'Online payment failed.',
+      );
       order.paymentStatus = PaymentStatus.FAILED;
       order.cancelledAt = new Date();
       order.reservationExpiresAt = null;
@@ -760,7 +784,13 @@ export class OrdersService {
 
       // Money was reported as received, but stock must not be allocated to a
       // payment that is risky or whose reservation is no longer valid.
-      order.status = OrderStatus.CANCELLED;
+      await this.transitionOrderStatus(
+        manager,
+        order,
+        OrderStatus.CANCELLED,
+        null,
+        `Payment flagged for review: ${reason}`,
+      );
       order.paymentStatus = PaymentStatus.REFUND_PENDING;
       order.cancelledAt ??= new Date();
       order.reservationExpiresAt = null;
@@ -769,7 +799,7 @@ export class OrdersService {
     });
   }
 
-  async processOrder(orderId: string): Promise<Order> {
+  async processOrder(orderId: string, admin: UserAccount): Promise<Order> {
     return this.dataSource.transaction(async (manager) => {
       const order = await manager
         .getRepository(Order)
@@ -882,7 +912,13 @@ export class OrdersService {
         await this.inventoryAlertsService.sync(manager, variant);
       }
 
-      order.status = OrderStatus.PROCESSING;
+      await this.transitionOrderStatus(
+        manager,
+        order,
+        OrderStatus.PROCESSING,
+        admin.id,
+        'Order processing started.',
+      );
       order.reservationExpiresAt = null;
 
       return manager.getRepository(Order).save(order);
@@ -978,13 +1014,35 @@ export class OrdersService {
         await this.inventoryAlertsService.sync(manager, variant);
       }
 
-      order.status = OrderStatus.CANCELLED;
+      await this.transitionOrderStatus(
+        manager,
+        order,
+        OrderStatus.CANCELLED,
+        user.id,
+        'Order cancelled.',
+      );
       order.cancelledAt = new Date();
       order.reservationExpiresAt = null;
 
       if (order.paymentStatus === PaymentStatus.PAID) {
-        // Stock is restored, but the actual gateway refund is still pending.
         order.paymentStatus = PaymentStatus.REFUND_PENDING;
+
+        const existingRefund = await manager.getRepository(Refund).findOne({
+          where: {
+            orderId: order.id,
+            reason: `Order cancellation: ${order.orderNumber}`,
+          },
+        });
+
+        if (!existingRefund) {
+          await manager.getRepository(Refund).insert({
+            orderId: order.id,
+            returnRequestId: null,
+            amount: order.total,
+            reason: `Order cancellation: ${order.orderNumber}`,
+            status: RefundStatus.PENDING,
+          });
+        }
       } else if (
         order.paymentMethod === PaymentMethod.ONLINE &&
         order.paymentStatus === PaymentStatus.PENDING
@@ -1005,7 +1063,7 @@ export class OrdersService {
     });
   }
 
-  async shipOrder(orderId: string): Promise<Order> {
+  async shipOrder(orderId: string, admin: UserAccount): Promise<Order> {
     return this.dataSource.transaction(async (manager) => {
       const order = await manager
         .getRepository(Order)
@@ -1030,14 +1088,20 @@ export class OrdersService {
         throw new BadRequestException('Only processing orders can be shipped.');
       }
 
-      order.status = OrderStatus.SHIPPED;
+      await this.transitionOrderStatus(
+        manager,
+        order,
+        OrderStatus.SHIPPED,
+        admin.id,
+        'Order shipped.',
+      );
       order.shippedAt = new Date();
 
       return manager.getRepository(Order).save(order);
     });
   }
 
-  async deliverOrder(orderId: string): Promise<Order> {
+  async deliverOrder(orderId: string, admin: UserAccount): Promise<Order> {
     return this.dataSource.transaction(async (manager) => {
       const order = await manager
         .getRepository(Order)
@@ -1061,7 +1125,13 @@ export class OrdersService {
         );
       }
 
-      order.status = OrderStatus.DELIVERED;
+      await this.transitionOrderStatus(
+        manager,
+        order,
+        OrderStatus.DELIVERED,
+        admin.id,
+        'Order delivered.',
+      );
       order.deliveredAt = new Date();
 
       if (order.paymentMethod === PaymentMethod.COD) {
@@ -1185,11 +1255,23 @@ export class OrdersService {
         }
 
         if (onlineExpired) {
-          order.status = OrderStatus.EXPIRED;
+          await this.transitionOrderStatus(
+            manager,
+            order,
+            OrderStatus.EXPIRED,
+            null,
+            'Online payment reservation expired.',
+          );
           order.paymentStatus = PaymentStatus.FAILED;
         } else {
           // Expired COD orders are cancelled without marking payment failed.
-          order.status = OrderStatus.CANCELLED;
+          await this.transitionOrderStatus(
+            manager,
+            order,
+            OrderStatus.CANCELLED,
+            null,
+            'COD reservation expired.',
+          );
           order.cancelledAt = new Date();
         }
         order.reservationExpiresAt = null;
@@ -1366,6 +1448,395 @@ export class OrdersService {
     });
   }
 
+  async createRefund(
+    orderId: string,
+    dto: CreateRefundDto,
+    admin: UserAccount,
+  ): Promise<Refund> {
+    if (admin.role !== 'ADMIN') {
+      throw new ForbiddenException('Admin access required.');
+    }
+
+    const amountInCents = Math.round(dto.amount * 100);
+
+    if (!Number.isSafeInteger(amountInCents) || amountInCents <= 0) {
+      throw new BadRequestException('Refund amount must be positive.');
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const order = await manager
+        .getRepository(Order)
+        .createQueryBuilder('order')
+        .where('order.id = :orderId', { orderId })
+        .setLock('pessimistic_write')
+        .getOne();
+
+      if (!order) {
+        throw new NotFoundException('Order not found.');
+      }
+
+      if (
+        ![
+          PaymentStatus.PAID,
+          PaymentStatus.PARTIALLY_REFUNDED,
+          PaymentStatus.REFUND_PENDING,
+        ].includes(order.paymentStatus)
+      ) {
+        throw new BadRequestException('Only paid orders can be refunded.');
+      }
+
+      let returnRequest: ReturnRequest | null = null;
+
+      if (dto.returnRequestId) {
+        returnRequest = await manager
+          .getRepository(ReturnRequest)
+          .createQueryBuilder('returnRequest')
+          .where('returnRequest.id = :id', {
+            id: dto.returnRequestId,
+          })
+          .setLock('pessimistic_write')
+          .getOne();
+
+        if (!returnRequest || returnRequest.orderId !== order.id) {
+          throw new NotFoundException(
+            'Return request not found for this order.',
+          );
+        }
+
+        if (
+          ![
+            ReturnRequestStatus.INSPECTED,
+            ReturnRequestStatus.RESTOCKED,
+            ReturnRequestStatus.CLOSED,
+          ].includes(returnRequest.status)
+        ) {
+          throw new BadRequestException(
+            'Return request must be inspected before refund.',
+          );
+        }
+
+        const existingRefund = await manager.getRepository(Refund).findOne({
+          where: { returnRequestId: returnRequest.id },
+        });
+
+        if (existingRefund) {
+          throw new ConflictException(
+            'A refund already exists for this return request.',
+          );
+        }
+      }
+
+      const refundRepository = manager.getRepository(Refund);
+
+      const totals = await refundRepository
+        .createQueryBuilder('refund')
+        .select('COALESCE(SUM(refund.amount), 0)', 'total')
+        .where('refund.orderId = :orderId', { orderId: order.id })
+        .andWhere('refund.status IN (:...statuses)', {
+          statuses: [
+            RefundStatus.PENDING,
+            RefundStatus.PROCESSING,
+            RefundStatus.COMPLETED,
+          ],
+        })
+        .getRawOne<{ total: string }>();
+
+      const existingAmountInCents = Math.round(
+        Number(totals?.total ?? 0) * 100,
+      );
+      const orderTotalInCents = Math.round(Number(order.total) * 100);
+
+      if (
+        !Number.isSafeInteger(orderTotalInCents) ||
+        existingAmountInCents + amountInCents > orderTotalInCents
+      ) {
+        throw new BadRequestException(
+          'Total refunds cannot exceed the order total.',
+        );
+      }
+
+      const refund = refundRepository.create({
+        orderId: order.id,
+        returnRequestId: returnRequest?.id ?? null,
+        amount: (amountInCents / 100).toFixed(2),
+        reason: dto.reason.trim(),
+        status: RefundStatus.PENDING,
+      });
+
+      order.paymentStatus = PaymentStatus.REFUND_PENDING;
+
+      await manager.getRepository(Order).save(order);
+
+      return refundRepository.save(refund);
+    });
+  }
+
+  async getMyRefunds(user: UserAccount, page: number, limit: number) {
+    if (user.role !== 'CUSTOMER') {
+      throw new ForbiddenException('Customer access required.');
+    }
+
+    const pagination = this.validatePagination(page, limit);
+
+    const [data, total] = await this.dataSource
+      .getRepository(Refund)
+      .findAndCount({
+        where: {
+          order: { userId: user.id },
+        },
+        relations: {
+          order: true,
+          returnRequest: true,
+        },
+        order: { createdAt: 'DESC' },
+        skip: pagination.skip,
+        take: pagination.limit,
+      });
+
+    return {
+      data,
+      pagination: {
+        page: pagination.page,
+        limit: pagination.limit,
+        total,
+        totalPages: Math.ceil(total / pagination.limit),
+      },
+    };
+  }
+
+  async getAdminRefunds(admin: UserAccount, page: number, limit: number) {
+    if (admin.role !== 'ADMIN') {
+      throw new ForbiddenException('Admin access required.');
+    }
+
+    const pagination = this.validatePagination(page, limit);
+
+    const [data, total] = await this.dataSource
+      .getRepository(Refund)
+      .findAndCount({
+        relations: {
+          order: true,
+          returnRequest: true,
+        },
+        order: { createdAt: 'DESC' },
+        skip: pagination.skip,
+        take: pagination.limit,
+      });
+
+    return {
+      data,
+      pagination: {
+        page: pagination.page,
+        limit: pagination.limit,
+        total,
+        totalPages: Math.ceil(total / pagination.limit),
+      },
+    };
+  }
+
+  async startRefundProcessing(
+    refundId: string,
+    admin: UserAccount,
+  ): Promise<Refund> {
+    if (admin.role !== 'ADMIN') {
+      throw new ForbiddenException('Admin access required.');
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const refund = await manager
+        .getRepository(Refund)
+        .createQueryBuilder('refund')
+        .where('refund.id = :refundId', { refundId })
+        .setLock('pessimistic_write')
+        .getOne();
+
+      if (!refund) {
+        throw new NotFoundException('Refund not found.');
+      }
+
+      if (refund.status === RefundStatus.PROCESSING) {
+        return refund;
+      }
+
+      if (
+        refund.status !== RefundStatus.PENDING &&
+        refund.status !== RefundStatus.FAILED
+      ) {
+        throw new BadRequestException(
+          'Only pending or failed refunds can be processed.',
+        );
+      }
+
+      refund.status = RefundStatus.PROCESSING;
+      refund.processedBy = admin.id;
+      refund.processedAt = new Date();
+      refund.failureReason = null;
+
+      return manager.getRepository(Refund).save(refund);
+    });
+  }
+
+  async completeRefund(
+    refundId: string,
+    dto: ProcessRefundDto,
+    admin: UserAccount,
+  ): Promise<Refund> {
+    if (admin.role !== 'ADMIN') {
+      throw new ForbiddenException('Admin access required.');
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const refund = await manager
+        .getRepository(Refund)
+        .createQueryBuilder('refund')
+        .where('refund.id = :refundId', { refundId })
+        .setLock('pessimistic_write')
+        .getOne();
+
+      if (!refund) {
+        throw new NotFoundException('Refund not found.');
+      }
+
+      if (refund.status === RefundStatus.COMPLETED) {
+        return refund;
+      }
+
+      if (refund.status !== RefundStatus.PROCESSING) {
+        throw new BadRequestException(
+          'Only processing refunds can be completed.',
+        );
+      }
+
+      const order = await manager
+        .getRepository(Order)
+        .createQueryBuilder('order')
+        .where('order.id = :orderId', { orderId: refund.orderId })
+        .setLock('pessimistic_write')
+        .getOne();
+
+      if (!order) {
+        throw new NotFoundException('Order not found.');
+      }
+
+      refund.status = RefundStatus.COMPLETED;
+      refund.refundMethod = dto.refundMethod.trim();
+      refund.transactionReference = dto.transactionReference.trim();
+      refund.processedBy = admin.id;
+      refund.completedAt = new Date();
+
+      await manager.getRepository(Refund).save(refund);
+
+      await this.syncRefundPaymentStatus(manager, order);
+
+      return refund;
+    });
+  }
+
+  async failRefund(
+    refundId: string,
+    dto: FailRefundDto,
+    admin: UserAccount,
+  ): Promise<Refund> {
+    if (admin.role !== 'ADMIN') {
+      throw new ForbiddenException('Admin access required.');
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const refund = await manager
+        .getRepository(Refund)
+        .createQueryBuilder('refund')
+        .where('refund.id = :refundId', { refundId })
+        .setLock('pessimistic_write')
+        .getOne();
+
+      if (!refund) {
+        throw new NotFoundException('Refund not found.');
+      }
+
+      if (refund.status === RefundStatus.FAILED) {
+        return refund;
+      }
+
+      if (
+        refund.status !== RefundStatus.PENDING &&
+        refund.status !== RefundStatus.PROCESSING
+      ) {
+        throw new BadRequestException(
+          'Only pending or processing refunds can fail.',
+        );
+      }
+
+      const order = await manager
+        .getRepository(Order)
+        .createQueryBuilder('order')
+        .where('order.id = :orderId', { orderId: refund.orderId })
+        .setLock('pessimistic_write')
+        .getOne();
+
+      if (!order) {
+        throw new NotFoundException('Order not found.');
+      }
+
+      refund.status = RefundStatus.FAILED;
+      refund.failureReason = dto.failureReason.trim();
+
+      await manager.getRepository(Refund).save(refund);
+
+      await this.syncRefundPaymentStatus(manager, order);
+
+      return refund;
+    });
+  }
+
+  private async syncRefundPaymentStatus(
+    manager: EntityManager,
+    order: Order,
+  ): Promise<void> {
+    const totals = await manager
+      .getRepository(Refund)
+      .createQueryBuilder('refund')
+      .select(
+        `COALESCE(SUM(
+          CASE WHEN refund.status = :completed
+          THEN refund.amount ELSE 0 END
+        ), 0)`,
+        'completedTotal',
+      )
+      .addSelect(
+        `COUNT(*) FILTER (
+          WHERE refund.status IN (:...activeStatuses)
+        )`,
+        'activeCount',
+      )
+      .where('refund.orderId = :orderId', { orderId: order.id })
+      .setParameters({
+        completed: RefundStatus.COMPLETED,
+        activeStatuses: [RefundStatus.PENDING, RefundStatus.PROCESSING],
+      })
+      .getRawOne<{
+        completedTotal: string;
+        activeCount: string;
+      }>();
+
+    const completedInCents = Math.round(
+      Number(totals?.completedTotal ?? 0) * 100,
+    );
+    const orderTotalInCents = Math.round(Number(order.total) * 100);
+    const activeCount = Number(totals?.activeCount ?? 0);
+
+    if (completedInCents >= orderTotalInCents) {
+      order.paymentStatus = PaymentStatus.REFUNDED;
+    } else if (activeCount > 0) {
+      order.paymentStatus = PaymentStatus.REFUND_PENDING;
+    } else if (completedInCents > 0) {
+      order.paymentStatus = PaymentStatus.PARTIALLY_REFUNDED;
+    } else {
+      order.paymentStatus = PaymentStatus.PAID;
+    }
+
+    await manager.getRepository(Order).save(order);
+  }
+
   private validatePagination(
     page: number,
     limit: number,
@@ -1410,6 +1881,31 @@ export class OrdersService {
         totalPages: Math.ceil(total / pagination.limit),
       },
     };
+  }
+
+  async getMyOrderStatusHistory(orderId: string, user: UserAccount) {
+    if (user.role !== 'CUSTOMER') {
+      throw new ForbiddenException('Customer access required.');
+    }
+
+    const order = await this.dataSource.getRepository(Order).findOne({
+      where: {
+        id: orderId,
+        userId: user.id,
+      },
+      select: {
+        id: true,
+      },
+    });
+
+    if (!order) {
+      throw new NotFoundException('Order not found.');
+    }
+
+    return this.dataSource.getRepository(OrderStatusHistory).find({
+      where: { orderId: order.id },
+      order: { createdAt: 'ASC' },
+    });
   }
 
   async getAdminOrders(admin: UserAccount, page: number, limit: number) {
@@ -1493,5 +1989,29 @@ export class OrdersService {
         totalPages: Math.ceil(total / pagination.limit),
       },
     };
+  }
+
+  private async transitionOrderStatus(
+    manager: EntityManager,
+    order: Order,
+    newStatus: OrderStatus,
+    changedBy: string | null,
+    note: string,
+  ): Promise<void> {
+    const previousStatus = order.status;
+
+    if (previousStatus === newStatus) {
+      return;
+    }
+
+    await manager.getRepository(OrderStatusHistory).insert({
+      orderId: order.id,
+      previousStatus,
+      newStatus,
+      changedBy,
+      note: note.slice(0, 250),
+    });
+
+    order.status = newStatus;
   }
 }

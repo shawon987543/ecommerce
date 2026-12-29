@@ -1,16 +1,9 @@
 "use client";
 
 import { AdminProfileMenu } from "@/components/admin/admin-profile-menu";
-import {
-  useCallback,
-  useEffect,
-  useState,
-  type FormEvent,
-} from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import {
-  RefreshCw,
-} from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { UserRole } from "@packages/shared";
 import { apiFetch, clearAuthSession, getAuthSessionUser } from "@/lib/api";
 
@@ -67,6 +60,26 @@ type ReturnRequest = {
   };
 };
 
+type Refund = {
+  id: string;
+  orderId: string;
+  returnRequestId: string | null;
+  amount: string;
+  reason: string;
+  status: string;
+  refundMethod: string | null;
+  transactionReference: string | null;
+  failureReason: string | null;
+  processedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  order?: {
+    id: string;
+    orderNumber: string;
+    recipientName: string;
+  };
+};
+
 type PaginatedResponse<T> = {
   data: T[];
   pagination: {
@@ -77,7 +90,7 @@ type PaginatedResponse<T> = {
   };
 };
 
-type Tab = "orders" | "returns";
+type Tab = "orders" | "returns" | "refunds";
 
 async function readError(response: Response): Promise<string> {
   const body = await response.json().catch(() => null);
@@ -104,7 +117,9 @@ function formatDate(value: string): string {
 }
 
 function statusClass(status: string): string {
-  if (["DELIVERED", "PAID", "RESTOCKED"].includes(status)) {
+  if (
+    ["DELIVERED", "PAID", "RESTOCKED", "REFUNDED", "COMPLETED"].includes(status)
+  ) {
     return "bg-emerald-100 text-emerald-800";
   }
 
@@ -115,6 +130,7 @@ function statusClass(status: string): string {
       "APPROVED",
       "INSPECTED",
       "REFUND_PENDING",
+      "PARTIALLY_REFUNDED",
     ].includes(status)
   ) {
     return "bg-blue-100 text-blue-800";
@@ -152,6 +168,20 @@ export default function AdminOrdersPage() {
   const [activeTab, setActiveTab] = useState<Tab>("orders");
   const [orders, setOrders] = useState<Order[]>([]);
   const [returns, setReturns] = useState<ReturnRequest[]>([]);
+  const [refunds, setRefunds] = useState<Refund[]>([]);
+  const [refundTarget, setRefundTarget] = useState<Order | null>(null);
+  const [refundSubmitting, setRefundSubmitting] = useState(false);
+  const [refundMethod, setRefundMethod] = useState("BANK_TRANSFER");
+  const [refundReference, setRefundReference] = useState("");
+  const [refundFailureReason, setRefundFailureReason] = useState("");
+  const [refundActionTarget, setRefundActionTarget] = useState<Refund | null>(
+    null,
+  );
+  const [refundActionMode, setRefundActionMode] = useState<
+    "complete" | "fail" | null
+  >(null);
+  const [refundAmount, setRefundAmount] = useState("");
+  const [refundReason, setRefundReason] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -183,12 +213,31 @@ export default function AdminOrdersPage() {
     setError("");
 
     try {
-      const [ordersResponse, returnsResponse] = await Promise.all([
-        apiFetch("/orders/admin/all?page=1&limit=100"),
-        apiFetch("/orders/returns/admin/all?page=1&limit=100"),
-      ]);
+      const [ordersResult, returnsResult, refundsResult] =
+        await Promise.allSettled([
+          apiFetch("/orders/admin/all?page=1&limit=100"),
+          apiFetch("/orders/returns/admin/all?page=1&limit=100"),
+          apiFetch("/orders/refunds/admin/all?page=1&limit=100"),
+        ]);
 
-      if (ordersResponse.status === 401 || returnsResponse.status === 401) {
+      if (ordersResult.status === "rejected") {
+        throw ordersResult.reason;
+      }
+
+      if (returnsResult.status === "rejected") {
+        throw returnsResult.reason;
+      }
+
+      const ordersResponse = ordersResult.value;
+      const returnsResponse = returnsResult.value;
+      const refundsResponse =
+        refundsResult.status === "fulfilled" ? refundsResult.value : null;
+
+      if (
+        ordersResponse.status === 401 ||
+        returnsResponse.status === 401 ||
+        refundsResponse?.status === 401
+      ) {
         clearAuthSession();
         router.replace("/login");
         return;
@@ -209,6 +258,15 @@ export default function AdminOrdersPage() {
 
       setOrders(orderPayload.data ?? []);
       setReturns(returnPayload.data ?? []);
+
+      if (refundsResponse?.ok) {
+        const refundPayload: PaginatedResponse<Refund> =
+          await refundsResponse.json();
+        setRefunds(refundPayload.data ?? []);
+      } else {
+        setRefunds([]);
+        setError("Refund history could not be loaded.");
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Unable to load order data.",
@@ -372,6 +430,145 @@ export default function AdminOrdersPage() {
     );
   }
 
+  function openRefundForm(order: Order) {
+    setRefundTarget(order);
+    setRefundAmount(order.total);
+    setRefundReason("");
+    setError("");
+    setSuccess("");
+  }
+
+  async function submitRefund(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!refundTarget) return;
+
+    const amount = Number(refundAmount);
+    const reason = refundReason.trim();
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setError("Refund amount must be greater than zero.");
+      return;
+    }
+
+    if (reason.length < 3 || reason.length > 500) {
+      setError("Refund reason must contain 3 to 500 characters.");
+      return;
+    }
+
+    setRefundSubmitting(true);
+    setError("");
+    setSuccess("");
+
+    try {
+      const response = await apiFetch(
+        `/orders/admin/${refundTarget.id}/refunds`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ amount, reason }),
+        },
+      );
+
+      if (response.status === 401) {
+        clearAuthSession();
+        router.replace("/login");
+        return;
+      }
+
+      if (!response.ok) {
+        throw new Error(await readError(response));
+      }
+
+      setSuccess("Refund request created successfully.");
+      setRefundTarget(null);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to create refund.");
+    } finally {
+      setRefundSubmitting(false);
+    }
+  }
+
+  function openRefundAction(refund: Refund, mode: "complete" | "fail") {
+    setRefundActionTarget(refund);
+    setRefundActionMode(mode);
+    setRefundMethod("BANK_TRANSFER");
+    setRefundReference("");
+    setRefundFailureReason("");
+    setError("");
+    setSuccess("");
+  }
+
+  async function submitRefundAction(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!refundActionTarget || !refundActionMode) return;
+
+    const isComplete = refundActionMode === "complete";
+    const body = isComplete
+      ? {
+          refundMethod: refundMethod.trim(),
+          transactionReference: refundReference.trim(),
+        }
+      : {
+          failureReason: refundFailureReason.trim(),
+        };
+
+    setRefundSubmitting(true);
+    setError("");
+    setSuccess("");
+
+    try {
+      const response = await apiFetch(
+        `/orders/refunds/${refundActionTarget.id}/${isComplete ? "complete" : "fail"}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      );
+
+      if (response.status === 401) {
+        clearAuthSession();
+        router.replace("/login");
+        return;
+      }
+
+      if (!response.ok) {
+        throw new Error(await readError(response));
+      }
+
+      setSuccess(
+        isComplete ? "Refund marked as completed." : "Refund marked as failed.",
+      );
+
+      setRefundActionTarget(null);
+      setRefundActionMode(null);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Refund action failed.");
+    } finally {
+      setRefundSubmitting(false);
+    }
+  }
+
+  function handleRefundProcessing(refund: Refund) {
+    if (
+      !window.confirm(
+        `Start processing refund ${formatPrice(refund.amount)} for order ${refund.order?.orderNumber ?? refund.orderId}?`,
+      )
+    ) {
+      return;
+    }
+
+    void performAction(
+      `${refund.id}:process`,
+      `/orders/refunds/${refund.id}/process`,
+      "Refund moved to processing.",
+    );
+  }
+
   const pendingOrders = orders.filter(
     (order) =>
       order.status === "PENDING_PAYMENT" || order.status === "CONFIRMED",
@@ -392,7 +589,6 @@ export default function AdminOrdersPage() {
   return (
     <div className="min-h-screen bg-[#f8fafb] text-foreground">
       <div className="flex min-h-screen">
-
         <div className="min-w-0 flex-1">
           <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b bg-white px-4 sm:px-6">
             <span className="text-sm text-muted-foreground">
@@ -491,11 +687,22 @@ export default function AdminOrdersPage() {
               >
                 Returns ({returns.length})
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("refunds")}
+                className={`border-b-2 px-4 py-3 text-sm font-medium ${
+                  activeTab === "refunds"
+                    ? "border-emerald-500 text-emerald-700"
+                    : "border-transparent text-muted-foreground"
+                }`}
+              >
+                Refunds ({refunds.length})
+              </button>
             </div>
 
             {loading ? (
               <div className="rounded-xl border bg-white p-10 text-center text-sm text-muted-foreground">
-                Loading orders and returns...
+                Loading orders, returns and refunds...
               </div>
             ) : activeTab === "orders" ? (
               <section className="space-y-4">
@@ -643,6 +850,18 @@ export default function AdminOrdersPage() {
                                 Cancel
                               </button>
                             )}
+                            {["PAID", "PARTIALLY_REFUNDED"].includes(
+                              order.paymentStatus,
+                            ) && (
+                              <button
+                                type="button"
+                                disabled={busyKey !== null || refundSubmitting}
+                                onClick={() => openRefundForm(order)}
+                                className="rounded-lg border border-purple-300 px-3 py-2 text-xs font-semibold text-purple-700 hover:bg-purple-50 disabled:opacity-50"
+                              >
+                                Create Refund
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -650,7 +869,7 @@ export default function AdminOrdersPage() {
                   ))
                 )}
               </section>
-            ) : (
+            ) : activeTab === "returns" ? (
               <section className="space-y-4">
                 {returns.length === 0 ? (
                   <div className="rounded-xl border bg-white p-10 text-center text-sm text-muted-foreground">
@@ -754,11 +973,305 @@ export default function AdminOrdersPage() {
                   ))
                 )}
               </section>
+            ) : (
+              <section className="space-y-4">
+                {refunds.length === 0 ? (
+                  <div className="rounded-xl border bg-white p-10 text-center text-sm text-muted-foreground">
+                    No refunds found.
+                  </div>
+                ) : (
+                  refunds.map((refund) => (
+                    <article
+                      key={refund.id}
+                      className="rounded-xl border bg-white p-5"
+                    >
+                      <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="font-semibold">
+                              {refund.order?.orderNumber ?? refund.orderId}
+                            </h2>
+                            <StatusBadge status={refund.status} />
+                          </div>
+
+                          <p className="text-lg font-semibold">
+                            {formatPrice(refund.amount)}
+                          </p>
+
+                          <p className="text-sm text-muted-foreground">
+                            Reason: {refund.reason}
+                          </p>
+
+                          {refund.refundMethod && (
+                            <p className="text-sm text-muted-foreground">
+                              Method: {refund.refundMethod}
+                            </p>
+                          )}
+
+                          {refund.transactionReference && (
+                            <p className="text-sm text-muted-foreground">
+                              Reference: {refund.transactionReference}
+                            </p>
+                          )}
+
+                          {refund.failureReason && (
+                            <p className="text-sm text-red-600">
+                              Failure: {refund.failureReason}
+                            </p>
+                          )}
+
+                          <p className="text-xs text-muted-foreground">
+                            Created {formatDate(refund.createdAt)}
+                          </p>
+
+                          {refund.completedAt && (
+                            <p className="text-xs text-muted-foreground">
+                              Completed {formatDate(refund.completedAt)}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                          {refund.status === "PENDING" && (
+                            <button
+                              type="button"
+                              disabled={busyKey !== null || refundSubmitting}
+                              onClick={() => handleRefundProcessing(refund)}
+                              className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                            >
+                              Process
+                            </button>
+                          )}
+
+                          {refund.status === "PROCESSING" && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busyKey !== null || refundSubmitting}
+                                onClick={() =>
+                                  openRefundAction(refund, "complete")
+                                }
+                                className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                              >
+                                Complete
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={busyKey !== null || refundSubmitting}
+                                onClick={() => openRefundAction(refund, "fail")}
+                                className="rounded-lg border border-red-300 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                              >
+                                Mark Failed
+                              </button>
+                            </>
+                          )}
+
+                          {refund.status === "FAILED" && (
+                            <button
+                              type="button"
+                              disabled={busyKey !== null || refundSubmitting}
+                              onClick={() => handleRefundProcessing(refund)}
+                              className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                            >
+                              Retry
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  ))
+                )}
+              </section>
             )}
           </main>
         </div>
       </div>
+      {refundTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
+            <h2 className="text-xl font-semibold">Create Refund</h2>
 
+            <p className="mt-2 text-sm text-muted-foreground">
+              Order: {refundTarget.orderNumber}
+            </p>
+
+            <form onSubmit={submitRefund} className="mt-6 space-y-4">
+              <div>
+                <label
+                  htmlFor="refundAmount"
+                  className="mb-2 block text-sm font-medium"
+                >
+                  Refund amount (BDT)
+                </label>
+                <input
+                  id="refundAmount"
+                  type="number"
+                  min="0.01"
+                  max={refundTarget.total}
+                  step="0.01"
+                  required
+                  value={refundAmount}
+                  onChange={(event) => setRefundAmount(event.target.value)}
+                  className="w-full rounded-lg border px-3 py-2.5"
+                />
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Order total: {formatPrice(refundTarget.total)}
+                </p>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="refundReason"
+                  className="mb-2 block text-sm font-medium"
+                >
+                  Refund reason
+                </label>
+                <textarea
+                  id="refundReason"
+                  value={refundReason}
+                  onChange={(event) => setRefundReason(event.target.value)}
+                  minLength={3}
+                  maxLength={500}
+                  required
+                  rows={4}
+                  className="w-full rounded-lg border px-3 py-2.5"
+                />
+              </div>
+
+              <div className="flex justify-end gap-3">
+                <button
+                  type="button"
+                  disabled={refundSubmitting}
+                  onClick={() => setRefundTarget(null)}
+                  className="rounded-lg border px-4 py-2.5 text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={refundSubmitting}
+                  className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50"
+                >
+                  {refundSubmitting ? "Creating..." : "Create Refund"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      Complete / Fail modal:
+      {refundActionTarget && refundActionMode && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
+            <h2 className="text-xl font-semibold">
+              {refundActionMode === "complete"
+                ? "Complete Refund"
+                : "Mark Refund Failed"}
+            </h2>
+
+            <p className="mt-2 text-sm text-muted-foreground">
+              Amount: {formatPrice(refundActionTarget.amount)}
+            </p>
+
+            <form onSubmit={submitRefundAction} className="mt-6 space-y-4">
+              {refundActionMode === "complete" ? (
+                <>
+                  <div>
+                    <label
+                      htmlFor="refundMethod"
+                      className="mb-2 block text-sm font-medium"
+                    >
+                      Refund method
+                    </label>
+                    <input
+                      id="refundMethod"
+                      value={refundMethod}
+                      onChange={(event) => setRefundMethod(event.target.value)}
+                      minLength={2}
+                      maxLength={30}
+                      required
+                      className="w-full rounded-lg border px-3 py-2.5"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="refundReference"
+                      className="mb-2 block text-sm font-medium"
+                    >
+                      Transaction reference
+                    </label>
+                    <input
+                      id="refundReference"
+                      value={refundReference}
+                      onChange={(event) =>
+                        setRefundReference(event.target.value)
+                      }
+                      minLength={3}
+                      maxLength={120}
+                      required
+                      className="w-full rounded-lg border px-3 py-2.5"
+                    />
+                  </div>
+
+                  <p className="text-xs text-amber-700">
+                    Only complete this after the money has actually been
+                    refunded.
+                  </p>
+                </>
+              ) : (
+                <div>
+                  <label
+                    htmlFor="refundFailureReason"
+                    className="mb-2 block text-sm font-medium"
+                  >
+                    Failure reason
+                  </label>
+                  <textarea
+                    id="refundFailureReason"
+                    value={refundFailureReason}
+                    onChange={(event) =>
+                      setRefundFailureReason(event.target.value)
+                    }
+                    minLength={3}
+                    maxLength={500}
+                    required
+                    rows={4}
+                    className="w-full rounded-lg border px-3 py-2.5"
+                  />
+                </div>
+              )}
+
+              <div className="flex justify-end gap-3">
+                <button
+                  type="button"
+                  disabled={refundSubmitting}
+                  onClick={() => {
+                    setRefundActionTarget(null);
+                    setRefundActionMode(null);
+                  }}
+                  className="rounded-lg border px-4 py-2.5 text-sm"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={refundSubmitting}
+                  className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50"
+                >
+                  {refundSubmitting
+                    ? "Saving..."
+                    : refundActionMode === "complete"
+                      ? "Confirm Refund"
+                      : "Confirm Failure"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
       {inspectionTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div

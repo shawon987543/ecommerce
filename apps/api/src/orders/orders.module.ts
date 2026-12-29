@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+﻿import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { AuthModule } from '../auth/auth.module.js';
@@ -13,6 +13,8 @@ import { CatalogModule } from '../catalog/catalog.module.js';
 import { Order } from './entities/order.entity.js';
 import { OrderItem } from './entities/order-item.entity.js';
 import { ReturnRequest } from './entities/return-request.entity.js';
+import { Refund } from './entities/refund.entity.js';
+import { OrderStatusHistory } from './entities/order-status-history.entity.js';
 import { OrdersController } from './orders.controller.js';
 import { OrdersService } from './orders.service.js';
 import { OrderExpiryService } from './order-expiry.service.js';
@@ -23,7 +25,6 @@ import { SslcommerzService } from './sslcommerz.service.js';
   imports: [
     AuthModule,
     CouponsModule,
-    CatalogModule,
     TypeOrmModule.forFeature([
       Order,
       OrderItem,
@@ -33,7 +34,10 @@ import { SslcommerzService } from './sslcommerz.service.js';
       ProductVariant,
       InventoryTransaction,
       ReturnRequest,
+      Refund,
+      OrderStatusHistory,
     ]),
+    CatalogModule,
   ],
   controllers: [OrdersController, SslcommerzController],
   providers: [OrdersService, OrderExpiryService, SslcommerzService],

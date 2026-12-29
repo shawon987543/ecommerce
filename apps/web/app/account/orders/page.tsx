@@ -49,6 +49,34 @@ type ReturnRequest = {
   orderItem?: OrderItem;
 };
 
+type Refund = {
+  id: string;
+  orderId: string;
+  returnRequestId: string | null;
+  amount: string;
+  reason: string;
+  status: string;
+  refundMethod: string | null;
+  transactionReference: string | null;
+  failureReason: string | null;
+  processedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  order?: {
+    id: string;
+    orderNumber: string;
+  };
+};
+
+type OrderStatusHistory = {
+  id: string;
+  previousStatus: string | null;
+  newStatus: string;
+  changedBy: string | null;
+  note: string | null;
+  createdAt: string;
+};
+
 type PaginatedResponse<T> = {
   data: T[];
   pagination: {
@@ -113,12 +141,14 @@ function statusClass(status: string): string {
     case "DELIVERED":
     case "PAID":
     case "RESTOCKED":
+    case "REFUNDED":
       return "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200";
     case "PROCESSING":
     case "SHIPPED":
     case "APPROVED":
     case "INSPECTED":
     case "REFUND_PENDING":
+    case "PARTIALLY_REFUNDED":
       return "bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200";
     case "PENDING_PAYMENT":
     case "PENDING":
@@ -150,6 +180,7 @@ export default function CustomerOrdersPage() {
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [returns, setReturns] = useState<ReturnRequest[]>([]);
+  const [refunds, setRefunds] = useState<Refund[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -163,22 +194,98 @@ export default function CustomerOrdersPage() {
   const [returnReason, setReturnReason] = useState("");
   const [submittingReturn, setSubmittingReturn] = useState(false);
 
+  const [expandedTimelineOrderId, setExpandedTimelineOrderId] = useState<
+    string | null
+  >(null);
+  const [statusHistoryByOrder, setStatusHistoryByOrder] = useState<
+    Record<string, OrderStatusHistory[]>
+  >({});
+  const [timelineLoadingOrderId, setTimelineLoadingOrderId] = useState<
+    string | null
+  >(null);
+  const [timelineErrorByOrder, setTimelineErrorByOrder] = useState<
+    Record<string, string>
+  >({});
+
+  async function toggleOrderTimeline(orderId: string) {
+    if (expandedTimelineOrderId === orderId) {
+      setExpandedTimelineOrderId(null);
+      return;
+    }
+
+    setExpandedTimelineOrderId(orderId);
+
+    if (statusHistoryByOrder[orderId]) {
+      return;
+    }
+
+    setTimelineLoadingOrderId(orderId);
+    setTimelineErrorByOrder((current) => ({
+      ...current,
+      [orderId]: "",
+    }));
+
+    try {
+      const response = await fetchOrderHistory(
+        `/orders/${orderId}/status-history`,
+      );
+
+      if (response.status === 401) {
+        clearAuthSession();
+        router.replace("/login");
+        return;
+      }
+
+      if (!response.ok) {
+        throw new Error(await readError(response));
+      }
+
+      const history = (await response.json()) as OrderStatusHistory[];
+
+      setStatusHistoryByOrder((current) => ({
+        ...current,
+        [orderId]: history,
+      }));
+    } catch (error) {
+      setTimelineErrorByOrder((current) => ({
+        ...current,
+        [orderId]:
+          error instanceof Error
+            ? error.message
+            : "Unable to load order timeline.",
+      }));
+    } finally {
+      setTimelineLoadingOrderId(null);
+    }
+  }
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError("");
 
     try {
-      const [ordersResult, returnsResult] = await Promise.allSettled([
-        fetchOrderHistory("/orders/mine?page=1&limit=50"),
-        fetchOrderHistory("/orders/returns/mine?page=1&limit=50"),
-      ]);
+      const [ordersResult, returnsResult, refundsResult] =
+        await Promise.allSettled([
+          fetchOrderHistory("/orders/mine?page=1&limit=50"),
+          fetchOrderHistory("/orders/returns/mine?page=1&limit=50"),
+          fetchOrderHistory("/orders/refunds/mine?page=1&limit=50"),
+        ]);
 
-      if (ordersResult.status === "rejected") throw ordersResult.reason;
+      if (ordersResult.status === "rejected") {
+        throw ordersResult.reason;
+      }
+
       const ordersResponse = ordersResult.value;
       const returnsResponse =
         returnsResult.status === "fulfilled" ? returnsResult.value : null;
+      const refundsResponse =
+        refundsResult.status === "fulfilled" ? refundsResult.value : null;
 
-      if (ordersResponse.status === 401 || returnsResponse?.status === 401) {
+      if (
+        ordersResponse.status === 401 ||
+        returnsResponse?.status === 401 ||
+        refundsResponse?.status === 401
+      ) {
         clearAuthSession();
         router.replace("/login");
         return;
@@ -190,16 +297,36 @@ export default function CustomerOrdersPage() {
 
       const ordersPayload: PaginatedResponse<Order> =
         await ordersResponse.json();
+
       setOrders(ordersPayload.data ?? []);
+
+      const warnings: string[] = [];
+
       if (returnsResponse?.ok) {
         const returnsPayload: PaginatedResponse<ReturnRequest> =
           await returnsResponse.json();
+
         setReturns(returnsPayload.data ?? []);
       } else {
-        setWarning(
-          "Return history could not be loaded. Please refresh to try again.",
-        );
+        setReturns([]);
+        warnings.push("Return history could not be loaded.");
       }
+
+      if (refundsResponse?.ok) {
+        const refundsPayload: PaginatedResponse<Refund> =
+          await refundsResponse.json();
+
+        setRefunds(refundsPayload.data ?? []);
+      } else {
+        setRefunds([]);
+        warnings.push("Refund history could not be loaded.");
+      }
+
+      setWarning(
+        warnings.length > 0
+          ? `${warnings.join(" ")} Please refresh to try again.`
+          : "",
+      );
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Unable to load your orders.",
@@ -460,10 +587,10 @@ export default function CustomerOrdersPage() {
                         <div>
                           <h3 className="font-medium">{item.productName}</h3>
                           <p className="mt-1 text-sm text-muted-foreground">
-                            {item.variantName} · SKU: {item.sku}
+                            {item.variantName} Ã‚Â· SKU: {item.sku}
                           </p>
                           <p className="mt-1 text-sm text-muted-foreground">
-                            Quantity: {item.quantity} ×{" "}
+                            Quantity: {item.quantity} Ãƒâ€”{" "}
                             {formatPrice(item.unitPrice)}
                           </p>
                         </div>
@@ -513,7 +640,7 @@ export default function CustomerOrdersPage() {
                         <div className="flex justify-between gap-4">
                           <dt className="text-slate-600">Discount</dt>
                           <dd className="text-emerald-700">
-                            −{formatPrice(order.discountAmount ?? 0)}
+                            Ã¢Ë†â€™{formatPrice(order.discountAmount ?? 0)}
                           </dd>
                         </div>
                         <div className="flex justify-between gap-4">
@@ -525,6 +652,15 @@ export default function CustomerOrdersPage() {
                           <dd>{formatPrice(order.total)}</dd>
                         </div>
                       </dl>
+                      <button
+                        type="button"
+                        onClick={() => void toggleOrderTimeline(order.id)}
+                        className="w-full rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
+                      >
+                        {expandedTimelineOrderId === order.id
+                          ? "Hide timeline"
+                          : "Track order"}
+                      </button>
                       {["PENDING_PAYMENT", "CONFIRMED", "PROCESSING"].includes(
                         order.status,
                       ) && (
@@ -541,6 +677,92 @@ export default function CustomerOrdersPage() {
                       )}
                     </div>
                   </div>
+                  {expandedTimelineOrderId === order.id && (
+                    <section className="border-t border-slate-200 bg-white p-5 sm:p-6">
+                      <h3 className="text-base font-bold text-slate-900">
+                        Order status timeline
+                      </h3>
+
+                      <p className="mt-1 text-sm text-slate-500">
+                        Track every recorded update for this order.
+                      </p>
+
+                      {timelineLoadingOrderId === order.id && (
+                        <p className="mt-5 text-sm text-slate-500">
+                          Loading order timeline...
+                        </p>
+                      )}
+
+                      {timelineErrorByOrder[order.id] && (
+                        <p className="mt-5 text-sm text-red-600">
+                          {timelineErrorByOrder[order.id]}
+                        </p>
+                      )}
+
+                      {!timelineLoadingOrderId &&
+                        !timelineErrorByOrder[order.id] &&
+                        statusHistoryByOrder[order.id]?.length === 0 && (
+                          <p className="mt-5 text-sm text-slate-500">
+                            No status history is available for this order.
+                          </p>
+                        )}
+
+                      {(statusHistoryByOrder[order.id]?.length ?? 0) > 0 && (
+                        <ol className="mt-6 space-y-5">
+                          {statusHistoryByOrder[order.id]?.map(
+                            (event, index) => (
+                              <li
+                                key={event.id}
+                                className="relative flex gap-4"
+                              >
+                                <div className="flex flex-col items-center">
+                                  <span className="mt-1 h-3 w-3 rounded-full bg-emerald-500 ring-4 ring-emerald-50" />
+                                  {index !==
+                                    (statusHistoryByOrder[order.id]?.length ??
+                                      0) -
+                                      1 && (
+                                    <span className="mt-2 h-full min-h-8 w-px bg-slate-200" />
+                                  )}
+                                </div>
+
+                                <div className="min-w-0 flex-1 pb-2">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <StatusBadge status={event.newStatus} />
+
+                                    <span className="text-xs text-slate-500">
+                                      {formatDate(event.createdAt)}
+                                    </span>
+                                  </div>
+
+                                  {event.previousStatus && (
+                                    <p className="mt-2 text-xs text-slate-500">
+                                      Previous status:{" "}
+                                      {event.previousStatus.replaceAll(
+                                        "_",
+                                        " ",
+                                      )}
+                                    </p>
+                                  )}
+
+                                  {event.note && (
+                                    <p className="mt-2 text-sm text-slate-700">
+                                      {event.note}
+                                    </p>
+                                  )}
+
+                                  <p className="mt-1 text-xs text-slate-400">
+                                    {event.changedBy
+                                      ? "Account action"
+                                      : "System update"}
+                                  </p>
+                                </div>
+                              </li>
+                            ),
+                          )}
+                        </ol>
+                      )}
+                    </section>
+                  )}
                 </article>
               ))
             )}
@@ -571,7 +793,7 @@ export default function CustomerOrdersPage() {
                           {request.orderItem?.productName ?? "Returned product"}
                         </p>
                         <p className="mt-1 text-sm text-muted-foreground">
-                          Quantity: {request.quantity} ·{" "}
+                          Quantity: {request.quantity} Ã‚Â·{" "}
                           {formatDate(request.createdAt)}
                         </p>
                         <p className="mt-1 text-sm text-muted-foreground">
@@ -585,6 +807,78 @@ export default function CustomerOrdersPage() {
                       </div>
 
                       <StatusBadge status={request.status} />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="pt-8">
+              <div className="mb-5">
+                <h2 className="text-2xl font-bold tracking-tight">
+                  Refund history
+                </h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Track refunds issued for your orders.
+                </p>
+              </div>
+
+              {refunds.length === 0 ? (
+                <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500 shadow-sm">
+                  You do not have any refund records.
+                </div>
+              ) : (
+                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                  {refunds.map((refund) => (
+                    <div
+                      key={refund.id}
+                      className="flex flex-col gap-3 border-b border-slate-100 p-5 last:border-0"
+                    >
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div>
+                          <p className="font-semibold">
+                            Order {refund.order?.orderNumber ?? refund.orderId}
+                          </p>
+
+                          <p className="mt-1 text-lg font-bold">
+                            {formatPrice(refund.amount)}
+                          </p>
+
+                          <p className="mt-1 text-sm text-muted-foreground">
+                            Reason: {refund.reason}
+                          </p>
+
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Requested {formatDate(refund.createdAt)}
+                          </p>
+                        </div>
+
+                        <StatusBadge status={refund.status} />
+                      </div>
+
+                      {refund.refundMethod && (
+                        <p className="text-sm text-muted-foreground">
+                          Refund method: {refund.refundMethod}
+                        </p>
+                      )}
+
+                      {refund.transactionReference && (
+                        <p className="text-sm text-muted-foreground">
+                          Transaction reference: {refund.transactionReference}
+                        </p>
+                      )}
+
+                      {refund.failureReason && (
+                        <p className="text-sm text-red-600">
+                          Failure reason: {refund.failureReason}
+                        </p>
+                      )}
+
+                      {refund.completedAt && (
+                        <p className="text-xs text-emerald-700">
+                          Completed {formatDate(refund.completedAt)}
+                        </p>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -613,7 +907,7 @@ export default function CustomerOrdersPage() {
               Request a return
             </h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              {selectedItem.productName} · Order {selectedItem.orderNumber}
+              {selectedItem.productName} Ã‚Â· Order {selectedItem.orderNumber}
             </p>
 
             <form onSubmit={handleReturnSubmit} className="mt-6 space-y-4">
